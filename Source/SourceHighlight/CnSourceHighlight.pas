@@ -4295,6 +4295,7 @@ begin
     Info.TokenMatchPos := OTAEditPos(0, 0);
     IsMatch := FMatchedBracket and (EditView <> nil) and (EditView.Buffer <> nil)
       and (EditControl <> nil) and (EditControl is TWinControl) and // BDS is WinControl
+      EditControlWrapper.EditControlHasView(EditControl) and // none while it switches views
       GetBracketMatch(EditView, EditView.Buffer, EditControl, Info);
 
     // 恢复上一次的高亮内容
