@@ -563,7 +563,7 @@ begin
     begin
 {$IFDEF CPU64BITS}
       // 设置代码页写访问权限
-      if not VirtualProtect(FOldMethod, SizeOf(TCnLongJump64), PAGE_READWRITE, @OldProtection) then
+      if not VirtualProtect(FOldMethod, SizeOf(TCnLongJump64), PAGE_EXECUTE_READWRITE, @OldProtection) then
         raise Exception.CreateFmt(SCnMemoryWriteError, [SysErrorMessage(GetLastError)]);
 
       try
@@ -582,7 +582,7 @@ begin
     else
     begin
       // 设置代码页写访问权限
-      if not VirtualProtect(FOldMethod, SizeOf(TCnLongJump), PAGE_READWRITE, @OldProtection) then
+      if not VirtualProtect(FOldMethod, SizeOf(TCnLongJump), PAGE_EXECUTE_READWRITE, @OldProtection) then
         raise Exception.CreateFmt(SCnMemoryWriteError, [SysErrorMessage(GetLastError)]);
 
       try
