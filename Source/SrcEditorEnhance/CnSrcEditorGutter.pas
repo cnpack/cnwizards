@@ -409,7 +409,7 @@ begin
 
   if FGutterMgr.AutoWidth then
   begin
-    FPosInfo := EditControlWrapper.GetEditControlInfo(EditControl);
+    FPosInfo := EditControlWrapper.GetEditControlPosInfo(EditControl, False);
     if FGutterMgr.ShowLineCount then
       EndLine := FPosInfo.LineCount
     else
@@ -491,7 +491,7 @@ begin
     begin
       EditorObj := EditControlWrapper.GetEditorObject(EditControl);
       if EditorObj = nil then Exit;
-      FPosInfo := EditControlWrapper.GetEditControlInfo(EditControl);
+      FPosInfo := EditControlWrapper.GetEditControlPosInfo(EditControl, False);
 
       if FGutterMgr.AutoWidth then
       begin

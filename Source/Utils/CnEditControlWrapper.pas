@@ -473,6 +473,9 @@ type
     {* 返回编辑器行高和字宽 }
     function GetEditControlInfo(EditControl: TControl): TCnEditControlInfo;
     {* 返回编辑器当前信息 }
+    function GetEditControlPosInfo(EditControl: TControl; ReadCharXIndex: Boolean): TCnEditControlInfo;
+    {* As GetEditControlInfo.  With ReadCharXIndex False, CharXIndex is 0 and is not read from the IDE:
+       reading it during some paints (WM_PRINTCLIENT) makes the IDE editor raise an access violation }
 {$IFDEF DELPHI_OTA}
     function GetEditControlCharHeight(EditControl: TControl): Integer;
     {* 返回编辑器内的字符高度也就是行高}
@@ -2793,6 +2796,12 @@ end;
 
 function TCnEditControlWrapper.GetEditControlInfo(EditControl: TControl):
   TCnEditControlInfo;
+begin
+  Result := GetEditControlPosInfo(EditControl, True);
+end;
+
+function TCnEditControlWrapper.GetEditControlPosInfo(EditControl: TControl;
+  ReadCharXIndex: Boolean): TCnEditControlInfo;
 {$IFDEF LAZARUS}
 var
   SynEd: TSynEdit;
@@ -2828,7 +2837,10 @@ begin
     Result.LineCount := GetOrdProp(EditControl, 'LineCount');
     Result.CaretX := GetOrdProp(EditControl, 'CaretX');
     Result.CaretY := GetOrdProp(EditControl, 'CaretY');
-    Result.CharXIndex := GetOrdProp(EditControl, 'CharXIndex');
+    if ReadCharXIndex then
+      Result.CharXIndex := GetOrdProp(EditControl, 'CharXIndex')
+    else
+      Result.CharXIndex := 0;
 {$ENDIF}
 {$IFDEF BDS}
     Result.LineDigit := GetLineDigit(Result.LineCount);
