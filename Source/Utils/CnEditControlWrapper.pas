@@ -473,6 +473,10 @@ type
     {* 返回编辑器行高和字宽 }
     function GetEditControlInfo(EditControl: TControl): TCnEditControlInfo;
     {* 返回编辑器当前信息 }
+    function EditControlHasView(EditControl: TControl): Boolean;
+    {* False while the IDE edit control has no edit view attached, for example while it switches
+       views.  Calling into the control then raises an access violation inside the IDE.  True when
+       this cannot be determined }
 {$IFDEF DELPHI_OTA}
     function GetEditControlCharHeight(EditControl: TControl): Integer;
     {* 返回编辑器内的字符高度也就是行高}
@@ -2789,6 +2793,53 @@ end;
 function TCnEditControlWrapper.GetCharWidth: Integer;
 begin
   Result := GetCharSize.cx;
+end;
+
+function TCnEditControlWrapper.EditControlHasView(EditControl: TControl): Boolean;
+{$IFDEF SUPPORT_ENHANCED_RTTI}
+var
+  RttiContext: TRttiContext;
+  RttiType: TRttiType;
+  RttiProperty: TRttiProperty;
+  Value: TValue;
+{$ENDIF}
+begin
+  Result := EditControl <> nil;
+{$IFDEF SUPPORT_ENHANCED_RTTI}
+  if not Result then
+    Exit;
+
+  try
+    RttiContext := TRttiContext.Create;
+    try
+      RttiType := RttiContext.GetType(EditControl.ClassInfo);
+      if RttiType <> nil then
+      begin
+        // EkView is the editor kernel view the control passes on (nil while it switches views);
+        // CurEditView is nil at the same moments
+        RttiProperty := RttiType.GetProperty('EkView');
+        if (RttiProperty <> nil) and RttiProperty.IsReadable and (RttiProperty.PropertyType <> nil)
+          and (RttiProperty.PropertyType.TypeKind = tkPointer) then
+        begin
+          Value := RttiProperty.GetValue(EditControl);
+          if Value.DataSize = SizeOf(Pointer) then
+            Result := PPointer(Value.GetReferenceToRawData)^ <> nil;
+        end
+        else
+        begin
+          RttiProperty := RttiType.GetProperty('CurEditView');
+          if (RttiProperty <> nil) and RttiProperty.IsReadable and (RttiProperty.PropertyType <> nil)
+            and (RttiProperty.PropertyType.TypeKind = tkClass) then
+            Result := RttiProperty.GetValue(EditControl).AsObject <> nil;
+        end;
+      end;
+    finally
+      RttiContext.Free;
+    end;
+  except
+    Result := True;
+  end;
+{$ENDIF}
 end;
 
 function TCnEditControlWrapper.GetEditControlInfo(EditControl: TControl):
