@@ -6807,8 +6807,12 @@ begin
             FViewFileNameIsPascalList.Add(Pointer(False));
         end;
 {$ELSE}
-        if IsDelphiSourceModule(Editor.EditView.Buffer.FileName)
-          or IsInc(Editor.EditView.Buffer.FileName) then
+        // The view can still be nil here: CheckNewEditor reports ctView with the view
+        // GetViewForEditor returned, and that can be nil while the IDE sets a view up.
+        // Both lists must still get their entry, or they fall out of step.
+        if (Editor.EditView <> nil) and (Editor.EditView.Buffer <> nil) and
+          (IsDelphiSourceModule(Editor.EditView.Buffer.FileName)
+          or IsInc(Editor.EditView.Buffer.FileName)) then
           FViewFileNameIsPascalList.Add(Pointer(True))
         else
           FViewFileNameIsPascalList.Add(Pointer(False));
