@@ -4550,7 +4550,7 @@ begin
       end;
     end;
 
-    if FHighLightCurrentLine and (ChangeType * [ctView, ctCurrLine] <> []) then
+    if FHighLightCurrentLine and (ChangeType * [ctView, ctCurrLine] <> []) and (Editor.EditView <> nil) then
     begin
       if CurLine.CurrentLine > 0 then
         EditorMarkLineDirty(CurLine.CurrentLine);
@@ -7204,7 +7204,8 @@ begin
 
     // 检查代码折叠
     NeedRefresh := False;
-    if FDirtyList.Count > 0 then
+    // EditView can be nil after a ctView change; the new view repaints anyway
+    if (FDirtyList.Count > 0) and (EditView <> nil) then
     begin
       ALine := EditView.TopRow;
       LLine := ALine; // 初始相同
@@ -7237,9 +7238,12 @@ begin
         Integer(FDirtyList[I]));
   {$ENDIF}
   {$IFDEF DELPHI_OTA}
-    for I := 0 to FDirtyList.Count - 1 do
-      EditControlWrapper.MarkLinesDirty(EditControl, Integer(FDirtyList[I])
-        - EditView.TopRow, 1);
+    if EditView = nil then
+      NeedRefresh := False
+    else
+      for I := 0 to FDirtyList.Count - 1 do
+        EditControlWrapper.MarkLinesDirty(EditControl, Integer(FDirtyList[I])
+          - EditView.TopRow, 1);
   {$ENDIF}
 {$ENDIF}
 
