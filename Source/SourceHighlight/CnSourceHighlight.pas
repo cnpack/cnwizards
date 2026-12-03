@@ -1202,7 +1202,8 @@ begin
   begin
 {$IFDEF LAZARUS}
     Result := WideCompareStr(S1, S2) = 0;
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
 {$IFDEF BDS}
     Result := lstrcmpW(S1, S2) = 0;
 {$ELSE}
@@ -1214,7 +1215,8 @@ begin
   begin
 {$IFDEF LAZARUS}
     Result := WideCompareText(S1, S2) = 0;
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
 {$IFDEF BDS}
     Result := lstrcmpiW(S1, S2) = 0;
 {$ELSE}
@@ -1398,7 +1400,8 @@ begin
   begin
 {$IFDEF LAZARUS}
     Result := WideCompareStr(T1, T2) = 0;
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
 {$IFDEF BDS}
     Result := lstrcmpW(T1, T2) = 0;
 {$ELSE}
@@ -1410,7 +1413,8 @@ begin
   begin
 {$IFDEF LAZARUS}
     Result := WideCompareText(T1, T2) = 0;
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
 {$IFDEF BDS}
     Result := lstrcmpiW(T1, T2) = 0;
 {$ELSE}
@@ -1885,14 +1889,15 @@ begin
       CaseSensitive := False;
       Stream := TMemoryStream.Create;
       try
-  {$IFDEF DEBUG}
+{$IFDEF DEBUG}
         CnDebugger.LogMsg('Parse Pascal Source file: '
 {$IFDEF LAZARUS}
           + SourceEditor.FileName);
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
           + EditView.Buffer.FileName);
 {$ENDIF}
-  {$ENDIF}
+{$ENDIF}
 
         {$IFDEF BDS}
         PasParser.UseTabKey := True; // FHighlight.FUseTabKey;
@@ -1901,7 +1906,8 @@ begin
 
 {$IFDEF LAZARUS}
         CnGeneralSaveEditorToStream(SourceEditor, Stream);
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
         CnGeneralSaveEditorToStream(EditView.Buffer, Stream);
 {$ENDIF}
 
@@ -1909,7 +1915,8 @@ begin
 {$IFDEF LAZARUS}
         CnGeneralPasParserParseSource(PasParser, Stream, IsDpr(SourceEditor.FileName),
           not (FHighlight.CurrentTokenHighlight or FHighlight.HighlightFlowStatement));
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
         CnGeneralPasParserParseSource(PasParser, Stream, IsDpr(EditView.Buffer.FileName),
           not (FHighlight.CurrentTokenHighlight or FHighlight.HighlightFlowStatement));
 {$ENDIF}
@@ -1990,7 +1997,8 @@ begin
     begin
 {$IFDEF LAZARUS}
       CheckLineMatch(CharPos.Line, CharPos.CharIndex + 1, GlobalIgnoreClass, GlobalIgnoreNamespace);
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
       CheckLineMatch(EditView.CursorPos.Line, EditView.CursorPos.Col, GlobalIgnoreClass, GlobalIgnoreNamespace);
 {$ENDIF}
     {$IFDEF DEBUG}
@@ -2002,7 +2010,8 @@ begin
     begin
 {$IFDEF LAZARUS}
       CheckCompDirectiveMatch(CharPos.Line, CharPos.CharIndex + 1);
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
       CheckCompDirectiveMatch(EditView.CursorPos.Line, EditView.CursorPos.Col);
 {$ENDIF}
     {$IFDEF DEBUG}
@@ -4653,8 +4662,8 @@ begin
               LazSetPairHighlight(EditControl, OldPair, False);
             if NewPair <> nil then
               LazSetPairHighlight(EditControl, NewPair, True);
-{$ELSE}
-
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
             if OldPair <> nil then
             begin
               if CanSolidCurrentLineBlock then // 高亮当前光标下的配对关键字块时，需要重画所影响的块
@@ -4705,7 +4714,8 @@ begin
               LazSetCompDirectiveHighlight(EditControl, OldPair, False);
             if NewPair <> nil then
               LazSetCompDirectiveHighlight(EditControl, NewPair, True);
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
             if OldPair <> nil then
             begin
               EditorMarkLineDirty(OldPair.Top);
@@ -6806,9 +6816,11 @@ begin
           else
             FViewFileNameIsPascalList.Add(Pointer(False));
         end;
-{$ELSE}
-        if IsDelphiSourceModule(Editor.EditView.Buffer.FileName)
-          or IsInc(Editor.EditView.Buffer.FileName) then
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
+        if (Editor.EditView <> nil) and (Editor.EditView.Buffer <> nil) and
+          (IsDelphiSourceModule(Editor.EditView.Buffer.FileName)
+          or IsInc(Editor.EditView.Buffer.FileName)) then
           FViewFileNameIsPascalList.Add(Pointer(True))
         else
           FViewFileNameIsPascalList.Add(Pointer(False));
@@ -7218,13 +7230,13 @@ begin
       end;
     end;
 {$ELSE}
-  {$IFDEF LAZARUS}
     NeedRefresh := FDirtyList.Count > 0;
+  {$IFDEF LAZARUS}
     for I := 0 to FDirtyList.Count - 1 do
       GetSynEditOfControl(EditControl).InvalidateLines(Integer(FDirtyList[I]),
         Integer(FDirtyList[I]));
-  {$ELSE}
-    NeedRefresh := FDirtyList.Count > 0;
+  {$ENDIF}
+  {$IFDEF DELPHI_OTA}
     for I := 0 to FDirtyList.Count - 1 do
       EditControlWrapper.MarkLinesDirty(EditControl, Integer(FDirtyList[I])
         - EditView.TopRow, 1);
@@ -7291,7 +7303,8 @@ begin
   begin
     FCompDirectiveHighlight.ColorFg := EditControlWrapper.ForegroundColor;
   end;
-{$ELSE}
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
   if EditControlWrapper.IndexOfHighlight(csReservedWord) >= 0 then
   begin
     AHighlight := EditControlWrapper.Highlights[EditControlWrapper.IndexOfHighlight(csReservedWord)];
