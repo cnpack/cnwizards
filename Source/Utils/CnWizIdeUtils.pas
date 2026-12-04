@@ -2281,11 +2281,11 @@ var
   Pgc: TPageControl;
 {$ENDIF}
 begin
+  Result = epOthers;
   if AControl = nil then
     Exit;
 
   // 从头搜索第一个 Align 是 Client 的东西，是编辑器则显示
-  Result := epOthers;
   for I := AControl.ControlCount - 1 downto 0 do
   begin
     Ctrl := AControl.Controls[I];

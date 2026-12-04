@@ -4550,7 +4550,8 @@ begin
       end;
     end;
 
-    if FHighLightCurrentLine and (ChangeType * [ctView, ctCurrLine] <> []) then
+    if FHighLightCurrentLine and (Editor.EditView <> nil) and
+      (ChangeType * [ctView, ctCurrLine] <> []) then
     begin
       if CurLine.CurrentLine > 0 then
         EditorMarkLineDirty(CurLine.CurrentLine);
@@ -7204,7 +7205,7 @@ begin
 
     // 检查代码折叠
     NeedRefresh := False;
-    if FDirtyList.Count > 0 then
+    if (EditView <> nil) and (FDirtyList.Count > 0) then
     begin
       ALine := EditView.TopRow;
       LLine := ALine; // 初始相同
@@ -7230,7 +7231,7 @@ begin
       end;
     end;
 {$ELSE}
-    NeedRefresh := FDirtyList.Count > 0;
+    NeedRefresh := (EditView <> nil) and (FDirtyList.Count > 0);
   {$IFDEF LAZARUS}
     for I := 0 to FDirtyList.Count - 1 do
       GetSynEditOfControl(EditControl).InvalidateLines(Integer(FDirtyList[I]),
