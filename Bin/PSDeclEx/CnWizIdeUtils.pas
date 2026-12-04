@@ -629,8 +629,8 @@ type
     {* 返回编辑器字宽 }
     function GetCharSize: TSize;
     {* 返回编辑器行高和字宽 }
-    function GetEditControlInfo(EditControl: TControl): TCnEditControlInfo;
-    {* 返回编辑器当前信息 }
+    function GetEditControlInfo(EditControl: TControl; Partly: Boolean): TCnEditControlInfo;
+    {* 返回编辑器当前信息。Partly 为 True 时表示只读取一部分靠谱的，不读另外不靠谱的 }
     function GetEditControlCharHeight(EditControl: TControl): Integer;
     {* 返回编辑器内的字符高度也就是行高}
     function GetEditControlSupportsSyntaxHighlight(EditControl: TControl): Boolean;
@@ -1469,7 +1469,7 @@ begin
 end;
 
 function TCnEditControlWrapper.GetEditControlInfo(
-  EditControl: TControl): TCnEditControlInfo;
+  EditControl: TControl; Partly: Boolean): TCnEditControlInfo;
 begin
 
 end;

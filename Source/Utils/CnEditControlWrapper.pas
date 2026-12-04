@@ -92,7 +92,7 @@ type
     LineCount: Integer;       // 代码缓冲区总行数
     CaretX: Integer;          // 光标 X 位置
     CaretY: Integer;          // 光标 Y 位置
-    CharXIndex: Integer;      // 字符序号
+    CharXIndex: Integer;      // 字符序号，注意读取时可能不靠谱
 {$IFDEF BDS}
     LineDigit: Integer;       // 编辑器总行数的位数，如 100 行为 3, 计算而来
 {$ENDIF}
@@ -471,11 +471,11 @@ type
     {* 返回编辑器字宽 }
     function GetCharSize: TSize;
     {* 返回编辑器行高和字宽 }
-    function GetEditControlInfo(EditControl: TControl): TCnEditControlInfo;
-    {* 返回编辑器当前信息 }
+    function GetEditControlInfo(EditControl: TControl; Partly: Boolean = False): TCnEditControlInfo;
+    {* 返回编辑器当前信息。Partly 为 True 时表示只读取一部分靠谱的，不读另外不靠谱的 }
 {$IFDEF DELPHI_OTA}
     function GetEditControlCharHeight(EditControl: TControl): Integer;
-    {* 返回编辑器内的字符高度也就是行高}
+    {* 返回编辑器内的字符高度也就是行高 }
     function GetEditControlSupportsSyntaxHighlight(EditControl: TControl): Boolean;
     {* 返回编辑器是否支持语法高亮 }
 {$ENDIF}
@@ -2791,8 +2791,8 @@ begin
   Result := GetCharSize.cx;
 end;
 
-function TCnEditControlWrapper.GetEditControlInfo(EditControl: TControl):
-  TCnEditControlInfo;
+function TCnEditControlWrapper.GetEditControlInfo(EditControl: TControl;
+  Partly: Boolean): TCnEditControlInfo;
 {$IFDEF LAZARUS}
 var
   SynEd: TSynEdit;
@@ -2810,8 +2810,12 @@ begin
       Result.LineCount := SynEd.Lines.Count;
       Result.CaretX := SynEd.CaretX;
       Result.CaretY := SynEd.CaretY;
-      // TSynEdit 无 CharXIndex 的直接对应属性，暂以光标逻辑列代替
-      Result.CharXIndex := SynEd.CaretX;
+
+      if not Partly then
+      begin
+        // TSynEdit 无 CharXIndex 的直接对应属性，暂以光标逻辑列代替
+        Result.CharXIndex := SynEd.CaretX;
+      end;
     end
     else
     begin
@@ -2822,13 +2826,17 @@ begin
       Result.CaretY := 0;
       Result.CharXIndex := 0;
     end;
-{$ELSE}
+{$ENDIF}
+{$IFDEF LAZARUS}
     Result.TopLine := GetOrdProp(EditControl, 'TopLine');
     Result.LinesInWindow := GetOrdProp(EditControl, 'LinesInWindow');
     Result.LineCount := GetOrdProp(EditControl, 'LineCount');
     Result.CaretX := GetOrdProp(EditControl, 'CaretX');
     Result.CaretY := GetOrdProp(EditControl, 'CaretY');
-    Result.CharXIndex := GetOrdProp(EditControl, 'CharXIndex');
+
+    // CharXIndex 读取可能有问题，通过特定参数屏蔽
+    if not Partly then
+      Result.CharXIndex := GetOrdProp(EditControl, 'CharXIndex');
 {$ENDIF}
 {$IFDEF BDS}
     Result.LineDigit := GetLineDigit(Result.LineCount);

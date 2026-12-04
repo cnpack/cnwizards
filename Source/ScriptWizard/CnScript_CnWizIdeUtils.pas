@@ -462,7 +462,7 @@ begin
     RegisterMethod('Function GetCharHeight : Integer');
     RegisterMethod('Function GetCharWidth : Integer');
     RegisterMethod('Function GetCharSize : TSize');
-    RegisterMethod('Function GetEditControlInfo( EditControl : TControl) : TCnEditControlInfo');
+    RegisterMethod('Function GetEditControlInfo( EditControl : TControl; Partly: Boolean) : TCnEditControlInfo');
     RegisterMethod('Function GetEditControlCharHeight( EditControl : TControl) : Integer');
     RegisterMethod('Function GetEditControlSupportsSyntaxHighlight( EditControl : TControl) : Boolean');
     RegisterMethod('Function GetEditControlCanvas( EditControl : TControl) : TCanvas');

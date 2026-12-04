@@ -2277,7 +2277,13 @@ function GetCurrentTopEditorPage(AControl: TWinControl): TCnSrcEditorPage;
 var
   I: Integer;
   Ctrl: TControl;
+{$IFDEF LAZARUS}
+  Pgc: TPageControl;
+{$ENDIF}
 begin
+  if AControl = nil then
+    Exit;
+
   // 从头搜索第一个 Align 是 Client 的东西，是编辑器则显示
   Result := epOthers;
   for I := AControl.ControlCount - 1 downto 0 do
@@ -2296,6 +2302,18 @@ begin
       Break;
     end;
   end;
+
+{$IFDEF LAZARUS}
+  // Lazarus 下工具栏若挂在编辑器窗体（TSourceNotebook）上，其子控件中
+  // 没有直接的编辑器控件，需转查 SrcEditNotebook 当前活动页再判断一次
+  if (Result = epOthers) and AControl.ClassNameIs(SCnEditorFormClassName) then
+  begin
+    Pgc := TPageControl(FindComponentByClassName(AControl,
+      SCnEditWindowPageControlClassName, SCnEditWindowPageControlName));
+    if (Pgc <> nil) and (Pgc.ActivePage <> nil) then
+      Result := GetCurrentTopEditorPage(Pgc.ActivePage);
+  end;
+{$ENDIF}
 end;
 
 // 判断一 Control 是否是设计期 Control
