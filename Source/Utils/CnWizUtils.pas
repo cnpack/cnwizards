@@ -12093,7 +12093,7 @@ begin
   if AOwner is THotKey then
   begin
     FHotKey := THotKey(AOwner);
-    THotKeyAccess(FHotKey).OnKeyDown = HookKeyDown;
+    THotKeyAccess(FHotKey).OnKeyDown := HookKeyDown;
   end;
 end;
 
@@ -12114,13 +12114,11 @@ begin
 end;
 
 procedure DisableNewKeysInHotKey(HotKey: THotKey);
-var
-  H: TCnHotKeyHook;
 begin
   if HotKey = nil then
     Exit;
 
-  H := TCnHotKeyHook.Create(HotKey);
+  TCnHotKeyHook.Create(HotKey);
 end;
 
 {$ENDIF}
