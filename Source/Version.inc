@@ -1,3 +1,3 @@
-  SCnWizardBuildDate = '2026.11.21';
+  SCnWizardBuildDate = '2026.12.05';
   SCnWizardMajorVersion = '1';
-  SCnWizardMinorVersion = '8.2.1381_Nightly';
+  SCnWizardMinorVersion = '8.2.1382_Nightly';
