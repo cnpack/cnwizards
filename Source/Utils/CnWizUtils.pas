@@ -1549,6 +1549,13 @@ function CnGeneralSaveEditorToUtf8Stream(Editor: TCnSourceEditorInterface;
 
 {$ENDIF}
 
+{$IFDEF VCL_HOTKEY_NEWKEY}
+
+procedure DisableNewKeysInHotKey(HotKey: THotKey);
+{* 接管 KeyDown 事件，恢复 D12 或以上的 THotKey 可通过退格、删除清空热键的功能}
+
+{$ENDIF}
+
 function CnWizInputQuery(const ACaption, APrompt: string;
   var Value: string; Ini: TCustomIniFile = nil;
   const Section: string = csDefComboBoxSection): Boolean;
@@ -1625,6 +1632,21 @@ const
 type
   TControlAccess = class(TControl);
   TGraphicHack = class(TGraphic);
+{$IFDEF VCL_HOTKEY_NEWKEY}
+  THotKeyAccess = class(THotKey);
+
+  TCnHotKeyHook = class(TComponent)
+  private
+    FHotKey: THotKey;
+    procedure HookKeyDown(Sender: TObject; var Key: Word;
+      Shift: TShiftState);
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+
+    property HotKey: THotKey read FHotKey;
+  end;
+{$ENDIF}
 
 {$IFNDEF LAZARUS}
 
@@ -12057,6 +12079,48 @@ begin
 {$ELSE}
   Result := CnOtaSaveEditorToStream(Editor, Stream, FromCurrPos, False);
 {$ENDIF}
+end;
+
+{$ENDIF}
+
+{$IFDEF VCL_HOTKEY_NEWKEY}
+
+{ TCnHotKeyHook }
+
+constructor TCnHotKeyHook.Create(AOwner: TComponent);
+begin
+  inherited;
+  if AOwner is THotKey then
+  begin
+    FHotKey := THotKey(AOwner);
+    THotKeyAccess(FHotKey).OnKeyDown = HookKeyDown;
+  end;
+end;
+
+destructor TCnHotKeyHook.Destroy;
+begin
+
+  inherited;
+end;
+
+procedure TCnHotKeyHook.HookKeyDown(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+begin
+  if (FHotKey <> nil) and (Key in [VK_DELETE, VK_BACK]) and (Shift = []) then
+  begin
+    FHotKey.HotKey := 0;  // 清空，与 D11 及以前的原生行为一致
+    Key := 0;             // 吞键，阻止 D12 登记为快捷键值
+  end;
+end;
+
+procedure DisableNewKeysInHotKey(HotKey: THotKey);
+var
+  H: TCnHotKeyHook;
+begin
+  if HotKey = nil then
+    Exit;
+
+  H := TCnHotKeyHook.Create(HotKey);
 end;
 
 {$ENDIF}

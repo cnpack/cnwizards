@@ -152,8 +152,10 @@ type
     procedure ProcessLazarusGroupBoxOffset;
     {* Delphi 和 Lazarus 的 TGroupBox，内部控件的 Y 坐标有偏差，大约 16，需要减去}
 
-    function GetEnlarged: Boolean;
+    procedure ProcessHotKeyControl;
+    {* Delphi 12 起，HotKey 组件启用了退格删除回车，导致无法清空，此处恢复到旧版行为}
 
+    function GetEnlarged: Boolean;
   protected
     FScaler: TCnFormScaler;
 
@@ -1247,6 +1249,8 @@ begin
   ProcessLazarusFormClientSize;
   ProcessLazarusGroupBoxOffset;
 
+  ProcessHotKeyControl;
+
   if NeedAdjustRightBottomMargin then
     AdjustRightBottomMargin;   // inherited 中会调用 FormCreate 事件，有可能改变了 Width/Height
 end;
@@ -1837,6 +1841,21 @@ begin
           G.Controls[J].Top := G.Controls[J].Top - OFFSET;
       end;
     end;
+  end;
+{$ENDIF}
+end;
+
+procedure TCnTranslateForm.ProcessHotKeyControl;
+{$IFDEF VCL_HOTKEY_NEWKEY}
+var
+  I: Integer;
+{$ENDIF}
+begin
+{$IFDEF VCL_HOTKEY_NEWKEY}
+  for I := 0 to ComponentCount - 1 do
+  begin
+    if Components[I] is THotKey then
+      DisableNewKeysInHotKey(THotKey(Components[I]));
   end;
 {$ENDIF}
 end;

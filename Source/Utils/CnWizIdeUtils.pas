@@ -2281,7 +2281,7 @@ var
   Pgc: TPageControl;
 {$ENDIF}
 begin
-  Result = epOthers;
+  Result := epOthers;
   if AControl = nil then
     Exit;
 
