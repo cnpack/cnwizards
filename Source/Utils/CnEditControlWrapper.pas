@@ -2815,7 +2815,9 @@ begin
       begin
         // TSynEdit 无 CharXIndex 的直接对应属性，暂以光标逻辑列代替
         Result.CharXIndex := SynEd.CaretX;
-      end;
+      end
+      else
+        Result.CharXIndex := 0;
     end
     else
     begin
@@ -2827,7 +2829,7 @@ begin
       Result.CharXIndex := 0;
     end;
 {$ENDIF}
-{$IFDEF LAZARUS}
+{$IFDEF DELPHI_OTA}
     Result.TopLine := GetOrdProp(EditControl, 'TopLine');
     Result.LinesInWindow := GetOrdProp(EditControl, 'LinesInWindow');
     Result.LineCount := GetOrdProp(EditControl, 'LineCount');
@@ -2836,7 +2838,9 @@ begin
 
     // CharXIndex 读取可能有问题，通过特定参数屏蔽
     if not Partly then
-      Result.CharXIndex := GetOrdProp(EditControl, 'CharXIndex');
+      Result.CharXIndex := GetOrdProp(EditControl, 'CharXIndex')
+    else
+      Result.CharXIndex := 0;
 {$ENDIF}
 {$IFDEF BDS}
     Result.LineDigit := GetLineDigit(Result.LineCount);
