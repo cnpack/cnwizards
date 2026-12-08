@@ -42,8 +42,9 @@ interface
 
 uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
-  StdCtrls, ComCtrls, Menus, ActnList, CnWizMultiLang, CnWizClasses, CnWizUtils,
-  CnWizShortCut, CnWizMenuAction, CnWizConsts {$IFDEF FPC}, LCLProc, CnHotKey {$ENDIF};
+  StdCtrls, ComCtrls, Menus, ActnList, Contnrs, CnWizMultiLang, CnWizClasses,
+  CnWizUtils, CnWizShortCut, CnWizMenuAction, CnWizConsts, CnShortCutConflictFrm
+  {$IFDEF FPC}, LCLProc, CnHotKey {$ENDIF};
 
 type
   TCnShortCutHolder = class(TObject)
@@ -88,6 +89,8 @@ type
     procedure GetShortCutsFromHolders;
     function GetShortCut(Index: Integer): TShortCut;
     procedure SetShortCut(Index: Integer; const Value: TShortCut);
+    function OwnerActionListIndex(AAction: TCustomAction): Integer;
+    {* 返回占用者 Action 在本对话框列表中的行号，不在列表中返回 -1}
   protected
     function GetHelpTopic: string; override;
   public
@@ -266,6 +269,36 @@ begin
     ShortCuts[ListView.Selected.Index] := HotKey.HotKey;
 end;
 
+// 返回占用者 Action 在本对话框列表中的行号，不在列表中返回 -1
+function TCnWizSubActionShortCutForm.OwnerActionListIndex(AAction: TCustomAction): Integer;
+var
+  K: Integer;
+  Hld: TCnShortCutHolder;
+begin
+  Result := -1;
+  if AAction = nil then
+    Exit;
+
+  for K := 0 to ListView.Items.Count - 1 do
+  begin
+    if FHolders <> nil then
+    begin
+      Hld := TCnShortCutHolder(ListView.Items[K].Data);
+      if (Hld <> nil) and (Hld.WizShortCut.Action = AAction) then
+      begin
+        Result := K;
+        Exit;
+      end;
+    end
+    else
+    if ListView.Items[K].Data = AAction then
+    begin
+      Result := K;
+      Exit;
+    end;
+  end;
+end;
+
 procedure TCnWizSubActionShortCutForm.GetShortCutsFromHolders;
 var
   I: Integer;
@@ -320,32 +353,107 @@ end;
 procedure TCnWizSubActionShortCutForm.FormCloseQuery(Sender: TObject;
   var CanClose: Boolean);
 var
-  I: Integer;
+  I, J: Integer;
   Act: TCustomAction;
   Hld: TCnShortCutHolder;
+  Conflict: TCnShortCutConflict;
+  OwnAct: TCustomAction;
+  Items: TObjectList;
+  Item: TCnShortCutConflictItem;
+  Idx, SelIdx: Integer;
 begin
   CanClose := True;
   if (ModalResult <> mrOK) or (Length(FShortCuts) = 0) then
     Exit;
 
-  Act := nil;
-  for I := Low(FShortCuts) to High(FShortCuts) do
-  begin
-    if FHolders <> nil then
+  // 静默收集全部冲突（外部占用者与列表内部互相冲突），一次性汇总询问，避免逐条弹窗
+  Items := TObjectList.Create(True);
+  try
+    for I := Low(FShortCuts) to High(FShortCuts) do
     begin
-      Hld := TCnShortCutHolder(ListView.Items[I].Data);
-      if Hld <> nil then
-        Act := Hld.WizShortCut.Action;              // Holder 模式下，Data 下是 Holder，找其 Action
-    end
-    else
-      Act := TCustomAction(ListView.Items[I].Data); // 非 Holder 模式下，Data 里是 Action
+      if FShortCuts[I] = 0 then
+        Continue;
 
-    // 对于每一个快捷键，都要判断是否没重复，或者有重复但用户选择了忽略，才能关闭
-    if CheckQueryShortCutDuplicated(FShortCuts[I], Act) = sdDuplicatedStop then
-    begin
-      CanClose := False;
-      Exit;
+      Act := nil;
+      if FHolders <> nil then
+      begin
+        Hld := TCnShortCutHolder(ListView.Items[I].Data);
+        if Hld <> nil then
+          Act := Hld.WizShortCut.Action;              // Holder 模式下，Data 下是 Holder，找其 Action
+      end
+      else
+        Act := TCustomAction(ListView.Items[I].Data); // 非 Holder 模式下，Data 里是 Action
+
+      // 外部占用者：IDE 中的 Action 或 CnWizards 中已注册的其它快捷键
+      if FindShortCutConflict(FShortCuts[I], Act, Conflict) then
+      begin
+        // 占用者若为本列表中的其它条目，其最终快捷键以本对话框的 FShortCuts 为准：
+        // 对方已改走则为假冲突，仍占用则由后面的内部比对统一报告，
+        // 此处一律跳过，避免同一冲突从两个行视角重复报告以及基于旧值的假冲突
+        OwnAct := Conflict.OwnerAction;
+        if (OwnAct = nil) and (Conflict.OwnerShortCut <> nil) then
+          OwnAct := Conflict.OwnerShortCut.Action;
+
+        if OwnerActionListIndex(OwnAct) < 0 then
+        begin
+          Item := TCnShortCutConflictItem.Create;
+          Item.CommandName := ListView.Items[I].Caption;
+          Item.ShortCutText := ShortCutToText(FShortCuts[I]);
+          Item.ItemIndex := I;
+          Item.OwnerKind := Conflict.OwnerKind;
+          Item.OwnerName := Conflict.OwnerName;
+          Item.OwnerIndex := Conflict.ItemIndex;
+          Item.OwnerAction := Conflict.OwnerAction;
+          Item.OwnerShortCut := Conflict.OwnerShortCut;
+          Items.Add(Item);
+        end;
+      end;
+
+      // 列表内部冲突：与本列表中前面的其它条目使用了相同快捷键
+      for J := Low(FShortCuts) to I - 1 do
+      begin
+        if (FShortCuts[J] <> 0) and (FShortCuts[J] = FShortCuts[I]) then
+        begin
+          Item := TCnShortCutConflictItem.Create;
+          Item.CommandName := ListView.Items[I].Caption;
+          Item.ShortCutText := ShortCutToText(FShortCuts[I]);
+          Item.ItemIndex := I;
+          Item.OwnerKind := scoInnerItem;
+          Item.OwnerName := ListView.Items[J].Caption;
+          Item.OwnerIndex := J;
+          Item.OwnerAction := nil;
+          Item.OwnerShortCut := nil;
+          Items.Add(Item);
+          Break; // 同值多条时只报告第一个占用者，避免重复提示
+        end;
+      end;
     end;
+
+    if Items.Count = 0 then
+      Exit; // 无冲突，正常关闭
+
+    // 一次性汇总所有冲突：定位修改、全部保留或取消关闭
+    SelIdx := -1;
+    case ShowShortCutConflictSummary(Items, SelIdx) of
+      sccIgnoreAll:
+        CanClose := True; // 用户确认全部保留，允许关闭
+      sccLocate:
+        begin
+          // 定位到选中冲突的命令行，让用户直接修改其快捷键
+          CanClose := False;
+          Idx := SelIdx;
+          if (Idx >= 0) and (Idx < ListView.Items.Count) then
+          begin
+            ListView.Items[Idx].Selected := True;
+            ListView.Items[Idx].MakeVisible(False);
+            HotKey.SetFocus;
+          end;
+        end;
+    else
+      CanClose := False; // 取消，留在设置对话框中继续编辑
+    end;
+  finally
+    Items.Free;
   end;
 end;
 

@@ -78,7 +78,7 @@ uses
   {$IFNDEF CNWIZARDS_MINIMUM} CnSearchCombo, CnSM4, CnAEAD, {$ENDIF}
   Clipbrd, TypInfo, ComCtrls, StdCtrls, Imm, Contnrs, CnIDEStrings,
   CnPasWideLex, CnBCBWideTokenList, CnStrings, CnWizCompilerConst, CnWizConsts,
-  CnCommon, CnConsts, CnWideStrings, CnWizClasses, CnWizIni,
+  CnCommon, CnConsts, CnWideStrings, CnWizShortCut, CnWizClasses, CnWizIni,
   CnPasCodeParser, CnCppCodeParser, CnWidePasParser, CnWideCppParser;
 
 const
@@ -98,6 +98,21 @@ type
 
   TShortCutDuplicated = (sdNoDuplicated, sdDuplicatedIgnore, sdDuplicatedStop);
   // 快捷键冲突的三种状态
+
+  TCnShortCutConflictOwner = (scoIDEAction, scoWizShortCut, scoInnerItem);
+  {* 快捷键占用者类别：scoIDEAction - IDE 中的 Action；
+    scoWizShortCut - CnWizards 中注册的快捷键；scoInnerItem - 同一列表内的其它条目}
+
+  PCnShortCutConflict = ^TCnShortCutConflict;
+  TCnShortCutConflict = record
+    OwnerKind: TCnShortCutConflictOwner; // 占用者类别
+    OwnerName: string;                   // 占用者名称
+    ItemIndex: Integer;                  // scoInnerItem 时为占用条目在列表中的行号，其余为 -1
+    OwnerAction: TCustomAction;          // IDE Action 或列表条目对应的 Action，可能为 nil
+    OwnerShortCut: TCnWizShortCut;       // CnWizards 快捷键对象，可能为 nil
+  end;
+  {* 快捷键占用冲突信息，由 FindShortCutConflict 填充}
+
   TCnLoadIconProc = procedure(ABigIcon: TIcon; ASmallIcon: TIcon; const IconName: string);
 
 {$IFDEF DELPHI_OTA}
@@ -306,6 +321,10 @@ function FindIDEAction(const ActionName: string): TContainedAction;
 {* 根据 IDE Action 名，返回对象}
 procedure FindIDEActionByShortCut(AShortCut: TShortCut; Actions: TObjectList);
 {* 根据快捷键返回 IDE 对应的 Action 对象，可能有多个}
+function FindShortCutConflict(AShortCut: TShortCut; OriginalAction: TCustomAction;
+  var AConflict: TCnShortCutConflict): Boolean;
+{* 静默查询快捷键是否被其它 IDE Action 或 CnWizards 快捷键占用，排除 OriginalAction，
+  不弹出任何提示。无冲突返回 False；有冲突返回 True 并填充 AConflict}
 function CheckQueryShortCutDuplicated(AShortCut: TShortCut;
   OriginalAction: TCustomAction): TShortCutDuplicated;
 {* 判断快捷键是否和现有其他 Action 冲突，排除 OriginalAction
@@ -1605,7 +1624,7 @@ uses
 {$IFDEF SUPPORT_FMX}
   CnFmxUtils,
 {$ENDIF}
-  Math, CnWizOptions, CnGraphUtils, CnWizShortCut, CnWizIdeUtils, CnWizEditFiler
+  Math, CnWizOptions, CnGraphUtils, CnWizMenuAction, CnWizIdeUtils, CnWizEditFiler
   {$IFDEF LAZARUS}, PackageIntf {$ENDIF}
   {$IFNDEF CNWIZARDS_MINIMUM}, CnWizHelp, CnLangMgr, CnLangStorage, CnHashLangStorage{$IFNDEF STAND_ALONE}
   , CnWizMultiLang, CnEditControlWrapper, CnIDEVersion
@@ -2857,6 +2876,71 @@ begin
   end;
 end;
 
+// 静默查询快捷键是否被其它 IDE Action 或 CnWizards 快捷键占用，不弹任何提示
+function FindShortCutConflict(AShortCut: TShortCut; OriginalAction: TCustomAction;
+  var AConflict: TCnShortCutConflict): Boolean;
+var
+  Actions: TObjectList;
+  Idx: Integer;
+  WS: TCnWizShortCut;
+begin
+  Result := False;
+  AConflict.OwnerKind := scoIDEAction;
+  AConflict.OwnerName := '';
+  AConflict.ItemIndex := -1;
+  AConflict.OwnerAction := nil;
+  AConflict.OwnerShortCut := nil;
+
+  if AShortCut = 0 then  // 0 表示无快捷键，不判断，统统返回不冲突
+    Exit;
+
+  Actions := TObjectList.Create(False);
+  try
+    FindIDEActionByShortCut(AShortCut, Actions);
+    Actions.Remove(OriginalAction); // 删除自身
+
+    if Actions.Count > 0 then // 有不同于自己的目标 Action
+    begin
+      Result := True;
+      AConflict.OwnerAction := TCustomAction(Actions[0]);
+      AConflict.OwnerName := AConflict.OwnerAction.Caption;
+      if AConflict.OwnerName = '' then
+        AConflict.OwnerName := AConflict.OwnerAction.Name;
+      // CnWizards 的专家 Action 也注册在 IDE 的主 ActionList 中，
+      // 若命中的是自己人，应归类为 CnWizards 冲突而非 IDE 命令冲突
+      if AConflict.OwnerAction is TCnWizAction then
+        AConflict.OwnerKind := scoWizShortCut
+      else
+        AConflict.OwnerKind := scoIDEAction;
+      Exit;
+    end;
+
+    // 目标 Action 不存在，再去快捷键管理器里查单纯的 ShortCuts
+    Idx := WizShortCutMgr.IndexOfShortCut(AShortCut);
+    if Idx >= 0 then
+    begin
+      WS := WizShortCutMgr.ShortCuts[Idx];
+      if WS.Action <> OriginalAction then // 有但属于该 Action 也不算
+      begin
+        Result := True;
+        AConflict.OwnerKind := scoWizShortCut;
+        AConflict.OwnerShortCut := WS;
+        if WS.Action <> nil then
+          AConflict.OwnerAction := WS.Action;
+        AConflict.OwnerName := WS.MenuName;
+        if AConflict.OwnerName = '' then
+          AConflict.OwnerName := WS.Name;
+      end;
+    end;
+  finally
+    Actions.Free;
+  end;
+
+  // 占用者名称统一去除热键标记（&Q 之类），保持显示一致
+  if Result then
+    AConflict.OwnerName := StripHotkey(AConflict.OwnerName);
+end;
+
 // 判断快捷键是否和现有 Action 冲突，有冲突则弹框询问，返回无冲突、有冲突但用户同意、有冲突用户停止
 function CheckQueryShortCutDuplicated(AShortCut: TShortCut;
   OriginalAction: TCustomAction): TShortCutDuplicated;
@@ -2864,50 +2948,23 @@ const
   SCN_ACTION = 'Action: ';
   SCN_MENU = 'Menu: ';
 var
-  Actions: TObjectList;
+  Conflict: TCnShortCutConflict;
   S: string;
-  Idx: Integer;
-  WS: TCnWizShortCut;
 begin
   Result := sdNoDuplicated;
   if AShortCut = 0 then  // 0 表示无快捷键，不判断，统统返回不重复
     Exit;
 
-  Actions := TObjectList.Create(False);
+  if not FindShortCutConflict(AShortCut, OriginalAction, Conflict) then
+    Exit;
 
-  try
-    FindIDEActionByShortCut(AShortCut, Actions);
-    Actions.Remove(OriginalAction); // 删除自身
-
-    if Actions.Count > 0 then // 有不同于自己的目标 Action
-    begin
-      S := TCustomAction(Actions[0]).Caption;
-      if S = '' then
-        S := TCustomAction(Actions[0]).Name;
-
-      if S <> '' then
-        S := SCN_ACTION + S;
-    end
+  S := Conflict.OwnerName;
+  if S <> '' then
+  begin
+    if Conflict.OwnerKind = scoIDEAction then
+      S := SCN_ACTION + S
     else
-    begin
-      // 目标 Action 不存在，再去快捷键管理器里查单纯的 ShortCuts
-      Idx := WizShortCutMgr.IndexOfShortCut(AShortCut);
-      if Idx < 0 then    // 快捷键管理器里也没有
-        Exit;
-
-      WS := WizShortCutMgr.ShortCuts[Idx];
-      if WS.Action = OriginalAction then // 有但属于该 Action 也不算
-        Exit;
-
-      S := WS.MenuName;
-      if S = '' then
-        S := WS.Name;
-
-      if S <> '' then
-        S := SCN_MENU + S;
-    end;
-  finally
-    Actions.Free;
+      S := SCN_MENU + S;
   end;
 
   if S = '' then

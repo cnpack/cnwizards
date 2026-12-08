@@ -594,6 +594,11 @@ var
   SCnDuplicateShortCutName: string = 'Duplicated Shortcut: %s';
   SCnShortCutUsingByActionQuery: string = 'ShortCut %s already Occupied by "%s", Continue?';
 
+  // Shortcut Conflict Form
+  SCnShortCutConflictSourceIDE: string = 'IDE Command';
+  SCnShortCutConflictSourceWiz: string = 'CnWizards';
+  SCnShortCutConflictSourceInner: string = 'In This List';
+
   // CnMenuAction
   SCnDuplicateCommand: string = 'Duplicated Command: %s';
   SCnWizSubActionShortCutFormCaption: string = '%s - Shortcut Configuration';
