@@ -936,7 +936,7 @@ begin
     Doc := CnXMLCreateDocument;
     try
       Root := Doc.CreateElement(csXmlRoot);
-      Doc.DocumentElement := Root;
+      Doc.AppendChild(Root);
 
       List.Sort;
       for I := 0 to List.Count - 1 do
@@ -1018,7 +1018,7 @@ begin
               TempDoc := CnXMLCreateDocument;
               try
                 TempRoot := TempDoc.CreateElement('Root');
-                TempDoc.DocumentElement := TempRoot;
+                TempDoc.AppendChild(TempRoot);
 
                 // 创建类名节点
                 ClassNode := TempDoc.CreateElement('TCnSymbolItem');

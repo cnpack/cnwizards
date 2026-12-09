@@ -101,7 +101,7 @@ procedure CreateDocument(var XMLDoc: TCnXMLDocument; var Root: TCnXMLElement; Ro
 begin
   XMLDoc := TCnXMLDocument.Create;
   Root := XMLDoc.CreateElement(RootNodeName);
-  XMLDoc.DocumentElement := Root;
+  XMLDoc.AppendChild(Root);
 end;
 
 procedure LoadDocument(const FileName: string; var XMLDoc: TCnXMLDocument; var XMLRoot: TCnXMLElement);
