@@ -3510,6 +3510,7 @@
   {$DEFINE VCL_HOTKEY_NEWKEY}           // Athens 12 的 THotKey 控件额外拦截处理了新键
   {$DEFINE IDE_HAS_TABMENU_COPY_PATH}   // Athens 12 的编辑器的 Tab 右键菜单有 copy path or filename 项
   {$DEFINE IDE_HAS_DBCLICK_HIGHLIGHT}   // Athens 12 的编辑器双击可同屏高亮选择区
+  {$DEFINE IDE_EDITCONTROL_EKVIEW}      // Athens 12 的编辑器控件开始有了 EkView 属性
   {$DEFINE OTA_CODEEDITOR_SERVICE}      // 11.3 加入了 ToolsAPI.Editor 接口，但编译时无法和 11.0/1/2 区分，只能加到 12 里
 {$ENDIF}
 
