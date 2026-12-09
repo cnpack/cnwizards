@@ -4293,9 +4293,22 @@ begin
     // 取匹配括号
     Info.TokenPos := OTAEditPos(0, 0);
     Info.TokenMatchPos := OTAEditPos(0, 0);
+
+{$IFDEF IDE_EDITCONTROL_EKVIEW}
+    // Delphi 12 开始编辑器控件有了个 EkView 属性，且切换时容易出现对应 EditView 为空
+    IsMatch := False;
+    if FMatchedBracket and (EditView <> nil) and (EditView.Buffer <> nil)
+      and (EditControl <> nil) and (EditControl is TWinControl) then // BDS is WinControl
+    try
+      IsMatch := GetBracketMatch(EditView, EditView.Buffer, EditControl, Info);
+    except
+      ; // 于是只能屏蔽，据说低版本似乎没这机制
+    end;
+{$ELSE}
     IsMatch := FMatchedBracket and (EditView <> nil) and (EditView.Buffer <> nil)
       and (EditControl <> nil) and (EditControl is TWinControl) and // BDS is WinControl
       GetBracketMatch(EditView, EditView.Buffer, EditControl, Info);
+{$ENDIF}
 
     // 恢复上一次的高亮内容
     if not SameEditPos(Info.LastPos, Info.TokenPos) and
