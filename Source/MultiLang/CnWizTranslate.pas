@@ -221,6 +221,12 @@ begin
 
   // CnShortcut
   TranslateStr(SCnDuplicateShortCutName, 'SCnDuplicateShortCutName');
+  TranslateStr(SCnShortCutUsingByActionQuery, 'SCnShortCutUsingByActionQuery');
+
+  // Shortcut Conflict Form
+  TranslateStr(SCnShortCutConflictSourceIDE, 'SCnShortCutConflictSourceIDE');
+  TranslateStr(SCnShortCutConflictSourceWiz, 'SCnShortCutConflictSourceWiz');
+  TranslateStr(SCnShortCutConflictSourceInner, 'SCnShortCutConflictSourceInner');
 
   // CnMenuAction
   TranslateStr(SCnDuplicateCommand, 'SCnDuplicateCommand');

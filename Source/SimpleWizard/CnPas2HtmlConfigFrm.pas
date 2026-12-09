@@ -54,8 +54,9 @@ interface
 
 uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Registry,
-  Dialogs, StdCtrls, ComCtrls, ActnList, ExtCtrls, CnWizUtils, CnWizMultiLang,
-  CnWizManager, CnWizIdeUtils {$IFDEF FPC}, CnHotKey {$ENDIF};
+  Dialogs, StdCtrls, ComCtrls, Menus, ActnList, ExtCtrls, Contnrs, CnWizUtils,
+  CnWizMultiLang, CnWizManager, CnWizIdeUtils, CnShortCutConflictFrm
+  {$IFDEF FPC}, CnHotKey {$ENDIF};
 
 type
 
@@ -117,6 +118,7 @@ type
     
     function GetShortCut(const Index: Integer): TShortCut;
     procedure SetShortCut(const Index: Integer; const Value: TShortCut);
+    function HotKeyByIndex(const Index: Integer): THotKey;
     function GetDispGauge: Boolean;
     procedure SetDispGauge(const Value: Boolean);
     function GetFonts(const Index: Integer): TFont;
@@ -232,6 +234,21 @@ begin
     3: hkExportDPR.HotKey := Value;
     4: hkExportBPG.HotKey := Value;
     5: hkConfig.HotKey := Value;
+  end;
+end;
+
+// 按序号返回对应的热键输入控件，用于冲突定位
+function TCnPas2HtmlConfigForm.HotKeyByIndex(const Index: Integer): THotKey;
+begin
+  case Index of
+    0: Result := hkCopySelected;
+    1: Result := hkExportUnit;
+    2: Result := hkExportOpened;
+    3: Result := hkExportDPR;
+    4: Result := hkExportBPG;
+    5: Result := hkConfig;
+  else
+    Result := nil;
   end;
 end;
 
@@ -376,8 +393,14 @@ end;
 procedure TCnPas2HtmlConfigForm.FormCloseQuery(Sender: TObject;
   var CanClose: Boolean);
 var
-  I: Integer;
+  I, J, K: Integer;
   Wizard: TCnPas2HtmlWizard;
+  Conflict: TCnShortCutConflict;
+  OwnAct: TCustomAction;
+  Items: TObjectList;
+  Item: TCnShortCutConflictItem;
+  HK: THotKey;
+  SelIdx: Integer;
 begin
   CanClose := True;
   if ModalResult <> mrOK then
@@ -391,15 +414,89 @@ begin
   if Wizard = nil then
     Exit;
 
-  for I := 0 to 5 do
-  begin
-    // 对于每一个快捷键，都要判断是否没重复，或者有重复但用户选择了忽略，才能关闭
-    if CheckQueryShortCutDuplicated(GetShortCut(I),
-      TCustomAction(Wizard.SubActions[I])) = sdDuplicatedStop then
+  // 静默收集全部冲突（外部占用者与列表内部互相冲突），一次性汇总询问，避免逐条弹窗
+  Items := TObjectList.Create(True);
+  try
+    for I := 0 to 5 do
     begin
-      CanClose := False;
-      Exit;
+      if GetShortCut(I) = 0 then
+        Continue;
+
+      // 外部占用者：IDE 中的 Action 或 CnWizards 中已注册的其它快捷键
+      if FindShortCutConflict(GetShortCut(I),
+        TCustomAction(Wizard.SubActions[I]), Conflict) then
+      begin
+        // 占用者若为本对话框中其它热键对应的命令，其最终快捷键以本对话框为准：
+        // 对方已改走则为假冲突，仍占用则由下面的内部比对统一报告，此处一律跳过
+        OwnAct := Conflict.OwnerAction;
+        if (OwnAct = nil) and (Conflict.OwnerShortCut <> nil) then
+          OwnAct := Conflict.OwnerShortCut.Action;
+
+        J := -1;
+        if OwnAct <> nil then
+          for K := 0 to 5 do
+            if TCustomAction(Wizard.SubActions[K]) = OwnAct then
+            begin
+              J := K;
+              Break;
+            end;
+
+        if J < 0 then
+        begin
+          Item := TCnShortCutConflictItem.Create;
+          Item.CommandName := StripHotkey(Wizard.SubActions[I].Caption);
+          Item.ShortCutText := ShortCutToText(GetShortCut(I));
+          Item.ItemIndex := I;
+          Item.OwnerKind := Conflict.OwnerKind;
+          Item.OwnerName := Conflict.OwnerName;
+          Item.OwnerIndex := Conflict.ItemIndex;
+          Item.OwnerAction := Conflict.OwnerAction;
+          Item.OwnerShortCut := Conflict.OwnerShortCut;
+          Items.Add(Item);
+        end;
+      end;
+
+      // 内部冲突：与其他热键框设置了相同快捷键
+      for J := 0 to I - 1 do
+      begin
+        if (GetShortCut(J) <> 0) and (GetShortCut(J) = GetShortCut(I)) then
+        begin
+          Item := TCnShortCutConflictItem.Create;
+          Item.CommandName := StripHotkey(Wizard.SubActions[I].Caption);
+          Item.ShortCutText := ShortCutToText(GetShortCut(I));
+          Item.ItemIndex := I;
+          Item.OwnerKind := scoInnerItem;
+          Item.OwnerName := StripHotkey(Wizard.SubActions[J].Caption);
+          Item.OwnerIndex := J;
+          Item.OwnerAction := nil;
+          Item.OwnerShortCut := nil;
+          Items.Add(Item);
+          Break; // 同值多条时只报告第一个占用者，避免重复提示
+        end;
+      end;
     end;
+
+    if Items.Count = 0 then
+      Exit; // 无冲突，正常关闭
+
+    // 一次性汇总所有冲突：定位修改、全部保留或取消关闭
+    SelIdx := -1;
+    case ShowShortCutConflictSummary(Items, SelIdx) of
+      sccIgnoreAll:
+        CanClose := True; // 用户确认全部保留，允许关闭
+      sccLocate:
+        begin
+          // 定位到选中冲突对应的热键框，让用户直接修改
+          CanClose := False;
+          HK := HotKeyByIndex(SelIdx);
+          if HK <> nil then
+            HK.SetFocus;
+        end;
+    else
+      CanClose := False; // 取消，留在设置对话框中继续编辑
+    end;
+  finally
+    Items.Free;
   end;
 end;
 
