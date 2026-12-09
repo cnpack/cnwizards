@@ -20,6 +20,7 @@ USEFORMNS("MultiLang\CnWizMultiLangFrame.pas", Cnwizmultilangframe, CnTranslateF
 USEUNIT("MultiLang\CnIDETranslator.pas");
 USEFORMNS("Config\CnWizConfigFrm.pas", Cnwizconfigfrm, CnWizConfigForm);
 USEFORMNS("Config\CnWizSubActionShortCutFrm.pas", Cnwizsubactionshortcutfrm, CnWizSubActionShortCutForm);
+USEFORMNS("Config\CnShortCutConflictFrm.pas", Cnshortcutconflictfrm, CnShortCutConflictForm);
 USEFORMNS("Config\CnWizMenuSortFrm.pas", Cnwizmenusortfrm, CnMenuSortFrm);
 USEUNIT("Utils\CnWizUtils.pas");
 USEFORMNS("DesignWizard\CnDesignWizard.pas", Cnalignsizewizard, CnNonArrangeForm);

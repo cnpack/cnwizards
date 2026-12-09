@@ -121,6 +121,9 @@
 			<DCCReference Include="Config\CnWizSubActionShortCutFrm.pas">
 				<Form>CnWizSubActionShortCutForm</Form>
 			</DCCReference>
+			<DCCReference Include="Config\CnShortCutConflictFrm.pas">
+				<Form>CnShortCutConflictForm</Form>
+			</DCCReference>
 			<DCCReference Include="DesignEditor\CnDesignEditor.pas"/>
 			<DCCReference Include="DesignEditor\CnDesignEditorConsts.pas"/>
 			<DCCReference Include="DesignEditor\CnDesignEditorUtils.pas"/>

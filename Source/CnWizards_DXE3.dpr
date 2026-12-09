@@ -56,6 +56,7 @@ uses
   CnWizConfigFrm in 'Config\CnWizConfigFrm.pas' {CnWizConfigForm},
   CnWizMenuSortFrm in 'Config\CnWizMenuSortFrm.pas' {CnMenuSortForm},
   CnWizSubActionShortCutFrm in 'Config\CnWizSubActionShortCutFrm.pas' {CnWizSubActionShortCutForm},
+  CnShortCutConflictFrm in 'Config\CnShortCutConflictFrm.pas' {CnShortCutConflictForm},
   CnDesignEditor in 'DesignEditor\CnDesignEditor.pas',
   CnDesignEditorConsts in 'DesignEditor\CnDesignEditorConsts.pas',
   CnDesignEditorUtils in 'DesignEditor\CnDesignEditorUtils.pas',
