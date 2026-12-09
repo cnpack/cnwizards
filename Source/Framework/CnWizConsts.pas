@@ -596,7 +596,7 @@ var
 
   // Shortcut Conflict Form
   SCnShortCutConflictSourceIDE: string = 'IDE Command';
-  SCnShortCutConflictSourceWiz: string = 'CnWizards';
+  SCnShortCutConflictSourceWiz: string = 'CnPack IDE Wizards';
   SCnShortCutConflictSourceInner: string = 'In This List';
 
   // CnMenuAction
