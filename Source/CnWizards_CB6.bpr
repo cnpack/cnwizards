@@ -14,6 +14,7 @@
       ..\Dcu\CnWizAbout.obj ..\Dcu\CnIDEVersion.obj 
       ..\Dcu\CnWizMultiLang.obj .\Dcu\CnWizMultiLangFrame.obj ..\Dcu\CnIDETranslator.obj 
       ..\Dcu\CnWizConfigFrm.obj ..\Dcu\CnWizSubActionShortCutFrm.obj 
+      ..\Dcu\CnShortCutConflictFrm.obj 
       ..\Dcu\CnWizMenuSortFrm.obj ..\Dcu\CnWizUtils.obj 
       ..\Dcu\CnFastCodeWizard.obj ..\Dcu\CnDesignWizard.obj 
       ..\Dcu\CnCodingToolsetWizard.obj ..\Dcu\CnListCompFrm.obj 
@@ -113,7 +114,7 @@
     <RESDEPEN value="$(RESFILES) Misc\CnWizAboutFrm.dfm Misc\CnWizCommentFrm.dfm 
       Misc\CnWizUpgradeFrm.dfm Misc\CnWizShareImages.dfm 
       MultiLang\CnWizMultiLang.dfm MultiLang\CnWizMultiLangFrame.dfm Config\CnWizConfigFrm.dfm 
-      Config\CnWizSubActionShortCutFrm.dfm Config\CnWizMenuSortFrm.dfm 
+      Config\CnWizSubActionShortCutFrm.dfm Config\CnShortCutConflictFrm.dfm Config\CnWizMenuSortFrm.dfm 
       DesignWizard\CnDesignWizard.dfm CodingToolset\CnCodingToolsetWizard.dfm 
       DesignWizard\CnListCompFrm.dfm DesignWizard\CnPropertyCompareFrm.dfm 
       DesignWizard\CnPropertyCompConfigFrm.dfm DesignWizard\CnCompToCodeFrm.dfm 
