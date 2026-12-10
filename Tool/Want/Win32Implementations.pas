@@ -67,7 +67,11 @@ var
   I: Integer;
 begin
   Result := '';
-  if ABCB then
+  // AVersionKey 带子路径（如 'BDS\3.0'）时直接挂在 SOFTWARE\Borland 下；
+  // 否则按 Delphi / C++Builder 前缀拼接
+  if Pos('\', AVersionKey) > 0 then
+    Keys[0] := 'SOFTWARE\Borland\'
+  else if ABCB then
     Keys[0] := 'SOFTWARE\Borland\C++Builder\'
   else
     Keys[0] := 'SOFTWARE\Borland\Delphi\';

@@ -33,9 +33,8 @@ begin
   Ver := GetFileVersionString('');
   if Ver = '' then
     Ver := WANT_VERSION;
-  Writeln('WANT - A Build Management tool. v', Ver);
-  Writeln('Copyright (c) 2001-2003 Juancarlo Anez, Caracas, Venezuela.');
-  Writeln('All rights reserved. Reimplemented for CnPack.');
+  Writeln('WANT - A Build Management Tool. v', Ver);
+  Writeln('Reimplemented by AI for CnPack.');
   Writeln('');
 end;
 

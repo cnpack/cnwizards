@@ -152,10 +152,18 @@ end;
 
 function TCustomDelphiTask.FindCompilerExe(const ADefaultExe: string;
   ABCB: Boolean): string;
+const
+  // versions 属性为空时的注册表枚举顺序：
+  // Delphi 5-D8（SOFTWARE\Borland\Delphi\<n>.0）与 BDS 2005-2007
+  // （'BDS\3.0' 由 BorlandRootDir 拼接为 SOFTWARE\Borland\BDS\3.0）
+  DEFAULT_DELPHI_VERSIONS = '7.0,6.0,5.0,8.0,BDS\3.0,BDS\4.0,BDS\5.0';
+  DEFAULT_BCB_VERSIONS = '6.0,5.0';
 var
+  VersionsAttr: string;
   VersionsList: TStringList;
-  I: Integer;
+  I, EnumRound: Integer;
   Key, Root, Exe: string;
+  DefaultEnum, RoundABCB: Boolean;
 begin
   Result := '';
   if FExeName <> '' then
@@ -166,33 +174,59 @@ begin
     Result := Exe;
     Exit;
   end;
-  VersionsList := Tokenize(Project.Expand(FVersions), ',');
+  VersionsAttr := Project.Expand(FVersions);
+  VersionsList := Tokenize(VersionsAttr, ',');
   try
-    for I := 0 to VersionsList.Count - 1 do
+    // versions 未指定（如 brcc 的 exename 来自空的环境变量）时，
+    // 枚举注册表所有已装的 Borland 版本，找到第一个带目标 exe 的
+    DefaultEnum := VersionsList.Count = 0;
+    if DefaultEnum then
     begin
-      Key := Trim(VersionsList[I]);
-      if Key = '' then
-        Continue;
-      // '7' -> '7.0'
-      if Pos('.', Key) = 0 then
-        Key := Key + '.0';
-      Root := BorlandRootDir(Key, ABCB);
-      if Root <> '' then
+      if ABCB then
+        VersionsList.CommaText := DEFAULT_BCB_VERSIONS
+      else
+        VersionsList.CommaText := DEFAULT_DELPHI_VERSIONS;
+    end;
+    // brcc32.exe 也随 Delphi 一起发布（位于其 Bin 目录）：仅装 Delphi
+    // 无 C++Builder 的机器上，C++Builder 根枚举找不到，故默认枚举
+    // 未命中时追加一轮 Delphi 根枚举；显式指定 versions 时不追加
+    EnumRound := 0;
+    repeat
+      if EnumRound = 0 then
+        RoundABCB := ABCB
+      else
+        RoundABCB := False; // 追加轮查询 SOFTWARE\Borland\Delphi
+      for I := 0 to VersionsList.Count - 1 do
       begin
-        Exe := Root + PathDelim + 'bin' + PathDelim + ADefaultExe;
-        if FileExists(Exe) then
+        Key := Trim(VersionsList[I]);
+        if Key = '' then
+          Continue;
+        // '7' -> '7.0'
+        if Pos('.', Key) = 0 then
+          Key := Key + '.0';
+        Root := BorlandRootDir(Key, RoundABCB);
+        if Root <> '' then
         begin
-          Log(Format('delphi_version=%s', [Key]), vlVerbose);
-          Result := Exe;
-          Exit;
+          Exe := Root + PathDelim + 'bin' + PathDelim + ADefaultExe;
+          if FileExists(Exe) then
+          begin
+            Log(Format('delphi_version=%s', [Key]), vlVerbose);
+            Result := Exe;
+            Exit;
+          end;
         end;
       end;
-    end;
+      Inc(EnumRound);
+      if ABCB and DefaultEnum and (EnumRound = 1) then
+        VersionsList.CommaText := DEFAULT_DELPHI_VERSIONS
+      else
+        Break;
+    until False;
   finally
     VersionsList.Free;
   end;
   raise ETaskError.Create(Format('Could not find %s (versions: %s)',
-    [ADefaultExe, Project.Expand(FVersions)]));
+    [ADefaultExe, VersionsAttr]));
 end;
 
 { TDelphiCompileTask }

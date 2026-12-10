@@ -1,9 +1,10 @@
 { WANT - A Build Management tool.
-  WantExpr.pas - CnPack 扩展的表达式求值（property value="=｛...｝"）。
+  WantExpr.pas - CnPack 扩展的表达式求值（property value 以 = 前缀）。
 
-  支持整数四则：+ - * / div mod、一元负号与括号，
-  例如 "=｛1 + ${Ver.Build.old｝" 先经属性展开得到 "=｛1 + 1380｝"，
-  再由本单元求值。 }
+  支持整数四则：+ - * / div mod、一元负号与括号。
+  例如脚本 value 先经属性展开得到 "=1 + 1380" 形式的表达式文本，
+  再由本单元求值。注意：本注释中不得出现半角花括号，
+  否则会形成嵌套注释导致整单元被吞。 }
 
 {$I Want.inc}
 unit WantExpr;
