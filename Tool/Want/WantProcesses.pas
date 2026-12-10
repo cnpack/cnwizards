@@ -11,7 +11,8 @@ unit WantProcesses;
 interface
 
 uses
-  SysUtils, Classes, WantClasses, WantUtils {$IFDEF MSWINDOWS}, Windows {$ENDIF};
+  SysUtils, Classes, WantClasses, WantUtils, WildPaths
+  {$IFDEF MSWINDOWS}, Windows {$ENDIF};
 
 type
   TChildProcess = class
@@ -60,6 +61,7 @@ type
 function TWin32ChildProcess.Execute: Boolean;
 var
   CmdLine: string;
+  AppNameP, CurrentDirP: PChar;
   SI: TStartupInfo;
   PI: TProcessInformation;
   SA: TSecurityAttributes;
@@ -73,6 +75,26 @@ begin
   Result := False;
   if Executable = '' then
     raise ETaskError.Create('executable 未设置');
+  // 归一化输入：WildPaths 归一化形式为 '/' 分隔符，须转系统分隔符；
+  // 并剥离可能混入的首尾引号
+  Executable := PathToSystem(Trim(Executable));
+  if (Length(Executable) >= 2) and (Executable[1] = '"') and
+     (Executable[Length(Executable)] = '"') then
+    Executable := Copy(Executable, 2, Length(Executable) - 2);
+
+  // 带路径且有扩展名时，用 lpApplicationName 直接传入模块路径，
+  // 完全绕开 lpCommandLine 的解析歧义（空格/括号等均无影响）；
+  // 否则保持命令行形式（保留 PATH 搜索与自动补 .exe 的行为）
+  if (Pos(PathDelim, Executable) > 0) and (ExtractFileExt(Executable) <> '') then
+  begin
+    // 存在性预检：给出明确错误，而非 CreateProcess 的 error 2
+    if not FileExists(Executable) then
+      raise ETaskError.Create(Format('Cannot find executable "%s"', [Executable]));
+    AppNameP := PChar(Executable);
+  end
+  else
+    AppNameP := nil;
+
   // 引号包裹可执行文件以支持带空格路径
   CmdLine := '"' + Executable + '"';
   if Parameters <> '' then
@@ -92,12 +114,18 @@ begin
   SI.hStdInput := GetStdHandle(STD_INPUT_HANDLE);
   FillChar(PI, SizeOf(PI), 0);
 
+  // 工作目录为空时必须传 nil（空串会导致启动失败）
+  if CurrentDir <> '' then
+    CurrentDirP := PChar(PathToSystem(Trim(CurrentDir)))
+  else
+    CurrentDirP := nil;
+
   try
     // 父进程读端不可被子进程继承
     SetHandleInformation(ReadHandle, HANDLE_FLAG_INHERIT, 0);
 
-    if not CreateProcess(nil, PChar(CmdLine), nil, nil, True,
-        CREATE_NO_WINDOW, nil, PChar(CurrentDir), SI, PI) then
+    if not CreateProcess(AppNameP, PChar(CmdLine), nil, nil, True,
+        CREATE_NO_WINDOW, nil, CurrentDirP, SI, PI) then
       raise ETaskError.Create(Format('CreateProcess: 无法启动 "%s" (%d)',
         [CmdLine, GetLastError]));
 

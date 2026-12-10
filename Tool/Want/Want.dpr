@@ -1,16 +1,16 @@
 { WANT - A Build Management tool.
   Want.dpr - 控制台主程序。
 
-  XML 解析使用 CnVCL 的 CnXML（lib/ 下为本工具的 vendored 副本，
-  与 cnvcl/Source/Common/CnXML.pas、CnWideStrings.pas、
-  Crypto/CnNative.pas、Common/CnPack.inc 保持同步）。
+  本目录源码扁平化存放，XML 解析直接引用 cnvcl 的单元
+  （CnXML / CnWideStrings / CnNative / CnPack.inc，
+  编译时把 cnvcl/Source/Common、cnvcl/Source/Crypto 加入搜索路径）。
 
-  用 Delphi（dcc32）编译：
-    dcc32 -B -Q -Ebin -Usrc;src\lib;src\tasks;src\elements -Isrc;src\lib;src\tasks;src\elements Want.dpr
+  用 Delphi 7（dcc32）编译：
+    dcc32 -B -Q -Ebin -U.;..\..\cnvcl\Source\Common;..\..\cnvcl\Source\Crypto -I.;..\..\cnvcl\Source\Common Want.dpr
   （非 Unicode Delphi 5-D2007 均可，产物为 Windows 控制台程序）
 
-  用 FPC 编译：
-    fpc -B -O2 -FE. -FU. -Fusrc -Fusrc/lib -Fusrc/tasks -Fusrc/elements -Filib Want.dpr }
+  用 FPC 编译（语法检查 / POSIX 构建）：
+    fpc -B -O2 -FE. -FU. -Fu../../cnvcl/Source/Common -Fu../../cnvcl/Source/Crypto Want.dpr }
 
 {$APPTYPE CONSOLE}
 {$I Want.inc}

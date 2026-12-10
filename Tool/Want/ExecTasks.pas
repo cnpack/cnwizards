@@ -14,7 +14,7 @@ unit ExecTasks;
 interface
 
 uses
-  SysUtils, Classes, WantClasses, WantUtils, WantProcesses;
+  SysUtils, Classes, WantClasses, WantUtils, WantProcesses, WildPaths;
 
 type
   TArgElement = class(TScriptElement)
@@ -116,6 +116,12 @@ begin
     raise ETaskError.Create('executable attribute is required');
   if (Pos('\', AExe) > 0) or (Pos('/', AExe) > 0) then
     AExe := Project.ResolvePath(AExe);
+  // ResolvePath 返回 WildPaths 归一化形式（'/' 分隔符），
+  // 传给 OS 前统一转系统分隔符，并剥离可能混入的首尾引号
+  AExe := PathToSystem(Trim(AExe));
+  ACwd := PathToSystem(Trim(ACwd));
+  if (Length(AExe) >= 2) and (AExe[1] = '"') and (AExe[Length(AExe)] = '"') then
+    AExe := Copy(AExe, 2, Length(AExe) - 2);
 end;
 
 procedure TCustomExecTask.HandleLine(const ALine: string);
@@ -149,7 +155,6 @@ var
   Exe, Cwd, Args: string;
   Proc: TChildProcess;
   I, Skip: Integer;
-  FileStream: TFileStream;
   LineOut: string;
 begin
   ResolvePaths(Exe, Cwd);

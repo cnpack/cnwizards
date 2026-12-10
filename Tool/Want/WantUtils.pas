@@ -192,6 +192,7 @@ begin
     Mode := fmOpenReadWrite or fmShareDenyWrite
   else
     Mode := fmCreate;
+
   try
     Stream := TFileStream.Create(AFileName, Mode);
     try

@@ -1,4 +1,4 @@
-# WANT 构建工具 - CnPack 复刻版 Pascal 源码
+﻿# WANT 构建工具 - CnPack 复刻版 Pascal 源码
 
 本目录是根据 `cnwizards/Make/want.exe`（原 Juancarlo Anez 的 WANT 0.3.3 + CnPack 扩展，
 源码已遗失）的行为经 AI 分析复刻出的完整 Pascal 源码，可用非 Unicode 版 Delphi
@@ -7,10 +7,9 @@
 
 XML 解析使用 CnVCL 的 CnXML 单元，不再使用自制 MiniDOM/MiniXML。
 
-## 目录结构（对照原 want 0.3.3 布局）
+## 源码文件
 
 ```
-src/
   Want.inc                     共享编译设置（FPC 模式 / 平台宏归一化）
   Want.dpr                     主程序（控制台）
   WantClasses.pas              核心：TProject/TTarget/TTask、属性展开、注册表
