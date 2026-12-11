@@ -1,8 +1,16 @@
 { WANT - A Build Management tool.
-  ConsoleListener.pas - 控制台监听器（复刻原 ConsoleListener.pas）。
+  ConsoleListener.pas - 控制台输出监听器（复刻原版）。
 
-  按 TLogLevel 过滤输出；Windows 下对警告/错误着色（-nocolor 关闭）。
-  输出格式复刻原版：目标名右对齐 14 列加冒号，任务消息原样输出。 }
+  输出管线（与原版 want.exe 一致）：
+  - LogLine 去掉 #13、跳过空行、按右边距（76 - 前缀宽度）在空格处
+    折行，每个折行片段带当前任务前缀输出为一行；
+  - 任务执行期间每行加任务标签前缀，右对齐 14 列加空格：
+    "       [echo] 消息"；
+  - 着色：前缀与正文按级别各用一种控制台颜色
+    （错误 浅红/黄、警告 洋红/浅洋红、常规 绿/白、详细 蓝/深灰、
+    调试 深灰/浅灰）；-nocolor 关闭着色；
+  - buildfile: 行 / '<目标>: <说明>' / 任务前缀 / 每个目标后的空行 /
+    'Build complete.' 或 'BUILD FAILED'。 }
 
 {$I Want.inc}
 unit ConsoleListener;
@@ -10,104 +18,228 @@ unit ConsoleListener;
 interface
 
 uses
-  SysUtils, Classes, WantClasses;
+  SysUtils, Classes, WildPaths, WantClasses, BuildListeners;
+
+const
+  DEFAULT_RIGHT_MARGIN = 76;
 
 type
-  TConsoleListener = class(TBuildListener)
-  private
-    FQuiet: Boolean;
-    FVerbose: Boolean;
-    FDebug: Boolean;
-    FNoColor: Boolean;
+  TConsoleListener = class(TBasicListener)
   protected
-    procedure WriteLine(const AMsg: string; AColor: Integer); virtual;
+    FUseColor: Boolean;
+    FRightMargin: Word;
+    FPrefix: string;
+    FFragments: TStringList;
+    procedure LogPrefix(Prefix: string; Level: TLogLevel); virtual;
+    procedure LogMessage(Prefix, Msg: string; Level: TLogLevel); virtual;
+    procedure LogLine(Msg: string; Level: TLogLevel = vlNormal); override;
+    procedure DeleteTaskPrefix(ATask: TScriptElement);
   public
     constructor Create;
-    procedure Log(const AMsg: string; ALevel: TLogLevel); override;
-    procedure LogWarning(const AMsg: string); override;
-    procedure LogError(const AMsg: string); override;
-    procedure TargetStarted(AProject: TProject; const ATargetName: string); override;
-    property Quiet: Boolean read FQuiet write FQuiet;
-    property Verbose: Boolean read FVerbose write FVerbose;
-    property Debug: Boolean read FDebug write FDebug;
-    property NoColor: Boolean read FNoColor write FNoColor;
+    destructor Destroy; override;
+    procedure BuildFileLoaded(AProject: TProject; FileName: string); override;
+    procedure ProjectStarted(AProject: TProject); override;
+    procedure TargetStarted(ATarget: TTarget); override;
+    procedure TargetFinished(ATarget: TTarget); override;
+    procedure TaskStarted(ATask: TScriptElement); override;
+    procedure TaskFinished(ATask: TScriptElement); override;
+    procedure TaskFailed(ATask: TScriptElement; Msg: string); override;
+    procedure BuildFinished; override;
+    procedure BuildFailed(AProject: TProject; Msg: string = ''); override;
+    property UseColor: Boolean read FUseColor write FUseColor;
+    property RightMargin: Word read FRightMargin write FRightMargin;
   end;
 
 implementation
 
-{$IFDEF MSWINDOWS}
 uses
-  Windows;
-{$ENDIF}
+  {$IFDEF MSWINDOWS} Windows, {$ENDIF}
+  WantUtils;
 
 const
-  ColorNormal = 7;   // 灰白
-  ColorWarning = 14; // 黄
-  ColorError = 12;   // 亮红
+  // 原版 CRT32 使用的控制台颜色属性值
+  clBlue = 1;
+  clGreen = 2;
+  clRed = 4;
+  clMagenta = 5;
+  clLightGray = 7;
+  clDarkGray = 8;
+  clLightRed = 12;
+  clLightMagenta = 13;
+  clYellow = 14;
+  clWhite = 15;
+
+const
+  PrefixColorMap: array[TLogLevel] of Word = (
+    clLightRed,      // 错误
+    clMagenta,       // 警告
+    clGreen,         // 常规
+    clBlue,          // 详细
+    clDarkGray       // 调试
+  );
+
+  MsgColorMap: array[TLogLevel] of Word = (
+    clYellow,        // 错误
+    clLightMagenta,  // 警告
+    clWhite,         // 常规
+    clDarkGray,      // 详细
+    clLightGray      // 调试
+  );
+
+{ 控制台着色辅助 }
+
+procedure ConsoleSetColor(AColor: Word);
+begin
+  {$IFDEF MSWINDOWS}
+  SetConsoleTextAttribute(GetStdHandle(STD_OUTPUT_HANDLE), AColor);
+  {$ENDIF}
+end;
 
 { TConsoleListener }
 
 constructor TConsoleListener.Create;
 begin
   inherited Create;
-  FNoColor := False;
+  FUseColor := True;
+  FRightMargin := DEFAULT_RIGHT_MARGIN;
+  FFragments := TStringList.Create;
 end;
 
-procedure TConsoleListener.WriteLine(const AMsg: string; AColor: Integer);
-{$IFDEF MSWINDOWS}
-var
-  StdOut: THandle;
-  Written: DWord;
+destructor TConsoleListener.Destroy;
 begin
-  StdOut := GetStdHandle(STD_OUTPUT_HANDLE);
-  if FNoColor or (GetFileType(StdOut) <> FILE_TYPE_CHAR) then
-    Writeln(AMsg)
+  FFragments.Free;
+  inherited Destroy;
+end;
+
+procedure TConsoleListener.LogLine(Msg: string; Level: TLogLevel);
+var
+  N: Integer;
+begin
+  Msg := StrReplace(Msg, #13, '');
+  if Length(Msg) = 0 then
+    Exit;
+  // 超宽消息按右边距（减去前缀宽度）折行
+  Msg := WrapText(Msg, '@@', [' ', #10, #9], FRightMargin - Length(FPrefix));
+  if Pos('@@', Msg) = 0 then
+    LogMessage(FPrefix, Msg, Level)
   else
   begin
-    SetConsoleTextAttribute(StdOut, Word(AColor));
-    WriteConsoleA(StdOut, PChar(AMsg), Length(AMsg), Written, nil);
-    WriteConsoleA(StdOut, PChar(#13#10), 2, Written, nil);
-  end;
-end;
-{$ELSE}
-begin
-  Writeln(AMsg);
-end;
-{$ENDIF}
-
-procedure TConsoleListener.Log(const AMsg: string; ALevel: TLogLevel);
-begin
-  case ALevel of
-    vlErrors:
-      WriteLine(AMsg, ColorError);
-    vlWarnings:
-      WriteLine(AMsg, ColorWarning);
-    vlNormal:
-      if not FQuiet then
-        WriteLine(AMsg, ColorNormal);
-    vlVerbose:
-      if FVerbose or FDebug then
-        WriteLine(AMsg, ColorNormal);
-    vlDebug:
-      if FDebug then
-        WriteLine(AMsg, ColorNormal);
+    FFragments.Clear;
+    StrToStrings(Msg, '@@', FFragments);
+    for N := 0 to FFragments.Count - 1 do
+      LogMessage(FPrefix, FFragments[N], Level);
+    FFragments.Clear;
   end;
 end;
 
-procedure TConsoleListener.LogWarning(const AMsg: string);
+procedure TConsoleListener.LogMessage(Prefix, Msg: string; Level: TLogLevel);
 begin
-  Log(AMsg, vlWarnings);
+  LogPrefix(Prefix, Level);
+  {$IFDEF MSWINDOWS}
+  if FUseColor then
+    ConsoleSetColor(MsgColorMap[Level]);
+  try
+    Write(Msg);
+    Writeln;
+  finally
+    if FUseColor then
+      ConsoleSetColor(clLightGray);
+  end;
+  {$ELSE}
+  Writeln(Msg);
+  {$ENDIF}
 end;
 
-procedure TConsoleListener.LogError(const AMsg: string);
+procedure TConsoleListener.LogPrefix(Prefix: string; Level: TLogLevel);
 begin
-  Log(AMsg, vlErrors);
+  {$IFDEF MSWINDOWS}
+  if FUseColor then
+    ConsoleSetColor(PrefixColorMap[Level]);
+  try
+    Write(Prefix);
+  finally
+    if FUseColor then
+      ConsoleSetColor(clLightGray);
+  end;
+  {$ELSE}
+  Write(Prefix);
+  {$ENDIF}
 end;
 
-procedure TConsoleListener.TargetStarted(AProject: TProject; const ATargetName: string);
+procedure TConsoleListener.DeleteTaskPrefix(ATask: TScriptElement);
+var
+  P: Integer;
+  S: string;
 begin
-  if not FQuiet then
-    WriteLine(Format('%14s:', [ATargetName]), ColorNormal);
+  S := '[' + ATask.TagName + ']';
+  P := Pos(S, FPrefix);
+  if P <> 0 then
+    Delete(FPrefix, P, Length(S));
+  if Trim(FPrefix) = '' then
+    FPrefix := '';
+end;
+
+procedure TConsoleListener.BuildFileLoaded(AProject: TProject;
+  FileName: string);
+begin
+  inherited BuildFileLoaded(AProject, FileName);
+  Log(vlNormal, 'buildfile: ' + NormalizePath(FileName));
+end;
+
+procedure TConsoleListener.ProjectStarted(AProject: TProject);
+begin
+  inherited ProjectStarted(AProject);
+  Log(vlNormal, AProject.Description);
+end;
+
+procedure TConsoleListener.TargetStarted(ATarget: TTarget);
+begin
+  inherited TargetStarted(ATarget);
+  Log(vlNormal, ATarget.Name + ': ' + ATarget.Description);
+end;
+
+procedure TConsoleListener.TargetFinished(ATarget: TTarget);
+begin
+  inherited TargetFinished(ATarget);
+  Log(vlNormal);
+end;
+
+procedure TConsoleListener.TaskStarted(ATask: TScriptElement);
+begin
+  inherited TaskStarted(ATask);
+  FPrefix := Format('%14s ', [Trim(FPrefix) + '[' + ATask.TagName + ']']);
+  if ATask.Description <> '' then
+    Log(vlNormal, ATask.Description);
+end;
+
+procedure TConsoleListener.TaskFinished(ATask: TScriptElement);
+begin
+  inherited TaskFinished(ATask);
+  DeleteTaskPrefix(ATask);
+end;
+
+procedure TConsoleListener.TaskFailed(ATask: TScriptElement; Msg: string);
+begin
+  inherited TaskFailed(ATask, Msg);
+  DeleteTaskPrefix(ATask);
+end;
+
+procedure TConsoleListener.BuildFinished;
+begin
+  inherited BuildFinished;
+  if Failures or Errors then
+    LogMessage('BUILD FAILED', '', vlErrors)
+  else
+  begin
+    Log(vlNormal);
+    Log(vlNormal, 'Build complete.');
+  end;
+end;
+
+procedure TConsoleListener.BuildFailed(AProject: TProject; Msg: string);
+begin
+  inherited BuildFailed(AProject, Msg);
+  Log(vlErrors, Msg);
 end;
 
 end.

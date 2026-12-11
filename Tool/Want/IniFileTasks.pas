@@ -1,10 +1,9 @@
 { WANT - A Build Management tool.
   IniFileTasks.pas - INI 文件任务（复刻原 IniFileTasks.pas）。
 
-  元素：ini（file 属性），子元素 read / write。
-  - write：section/key/value 写入（CnPack 用法，key 与 name 等价）；
-  - read：section/key 读取后赋给 property 属性指定的属性（default 为缺省值）。
-  执行完所有子元素后将配置写回磁盘。 }
+  ini(file) 下挂 read(section, key, property, default) 与
+  write(section, key, value) 子元素；读写在任务执行时进行；
+  read 的结果经 SetProperty 先到先得写入属性。 }
 
 {$I Want.inc}
 unit IniFileTasks;
@@ -12,125 +11,106 @@ unit IniFileTasks;
 interface
 
 uses
-  SysUtils, Classes, WantClasses, WantUtils;
+  SysUtils, Classes, IniFiles, WantClasses, WantUtils, WildPaths;
 
 type
+  TIniTask = class(TTask)
+  protected
+    FIniFile: string;
+  public
+    procedure Execute; override;
+  published
+    property _file: string read FIniFile write FIniFile;
+  end;
+
   TEntryElement = class(TScriptElement)
-  private
+  protected
     FSection: string;
     FKey: string;
+  public
+    procedure PerformEntry; virtual;
   published
-    property Section: string read FSection write FSection;
-    property Key: string read FKey write FKey;
+    property section: string read FSection write FSection;
+    property key: string read FKey write FKey;
   end;
 
   TReadElement = class(TEntryElement)
-  private
+  protected
     FTargetProperty: string;
     FDefault: string;
   public
-    procedure ExecuteFile(AFileName: string); virtual;
-    function HandleSpecialAttribute(const AName, AValue: string): Boolean; override;
+    procedure PerformEntry; override;
   published
-    property Default: string read FDefault write FDefault;
+    property _property: string read FTargetProperty write FTargetProperty;
+    property _default: string read FDefault write FDefault;
   end;
 
   TWriteElement = class(TEntryElement)
-  private
+  protected
     FValue: string;
   public
-    procedure ExecuteFile(AFileName: string); virtual;
+    procedure PerformEntry; override;
   published
-    property Value: string read FValue write FValue;
-  end;
-
-  TIniTask = class(TTask)
-  private
-    FFile: string;
-  public
-    procedure Execute; override;
-    function HandleSpecialAttribute(const AName, AValue: string): Boolean; override;
+    property value: string read FValue write FValue;
   end;
 
 implementation
 
-{ TReadElement }
+{ TIniTask }
 
-function TReadElement.HandleSpecialAttribute(const AName, AValue: string): Boolean;
+procedure TIniTask.Execute;
+var
+  I: Integer;
 begin
-  if AnsiSameText(AName, 'property') then
-  begin
-    FTargetProperty := AValue;
-    Result := True;
-  end
-  else
-    Result := inherited HandleSpecialAttribute(AName, AValue);
+  if FIniFile = '' then
+    TaskError('file attribute is required');
+  for I := 0 to ChildCount - 1 do
+    if Child[I] is TEntryElement then
+      TEntryElement(Child[I]).PerformEntry;
 end;
 
-procedure TReadElement.ExecuteFile(AFileName: string);
+{ TEntryElement }
+
+procedure TEntryElement.PerformEntry;
+begin
+  // 默认不做事
+end;
+
+{ TReadElement }
+
+procedure TReadElement.PerformEntry;
 var
+  Ini: TIniFile;
   Value: string;
 begin
   if FTargetProperty = '' then
-    raise ETaskError.Create('read 需要 property 属性');
-  Value := IniReadString(AFileName, Project.Expand(Section), Project.Expand(Key));
-  if Value = IniMissingSentinel then
-  begin
-    Value := Project.Expand(FDefault);
-    if Value = '' then
-      LogWarning(Format('ini 键 [%s] %s 不存在且未指定 default',
-        [Section, Key]));
+    TaskError('property attribute is required');
+  Ini := TIniFile.Create(PathToSystem(
+    (Parent as TIniTask).FIniFile));
+  try
+    Value := Ini.ReadString(FSection, FKey, FDefault);
+  finally
+    Ini.Free;
   end;
   Project.SetProperty(FTargetProperty, Value);
 end;
 
 { TWriteElement }
 
-procedure TWriteElement.ExecuteFile(AFileName: string);
+procedure TWriteElement.PerformEntry;
 var
-  Section, Key, Value: string;
+  Ini: TIniFile;
 begin
-  Section := Project.Expand(Self.Section);
-  Key := Project.Expand(Self.Key);
-  if Key = '' then
-    Key := Project.Expand(Self.Name);
-  Value := Project.Expand(FValue);
-  IniWriteString(AFileName, Section, Key, Value);
-  Log(Format('%s: [%s] %s=%s',
-    [ExtractFileName(AFileName), Section, Key, Value]), vlDebug);
-end;
-
-{ TIniTask }
-
-function TIniTask.HandleSpecialAttribute(const AName, AValue: string): Boolean;
-begin
-  if AnsiSameText(AName, 'file') then
-  begin
-    FFile := AValue;
-    Result := True;
-  end
-  else
-    Result := inherited HandleSpecialAttribute(AName, AValue);
-end;
-
-procedure TIniTask.Execute;
-var
-  FileName: string;
-  I: Integer;
-  El: TScriptElement;
-begin
-  if FFile = '' then
-    raise ETaskError.Create('file attribute is required');
-  FileName := Project.ResolvePath(FFile);
-  for I := 0 to ChildCount - 1 do
-  begin
-    El := Child[I];
-    if El is TReadElement then
-      TReadElement(El).ExecuteFile(FileName)
-    else if El is TWriteElement then
-      TWriteElement(El).ExecuteFile(FileName);
+  inherited PerformEntry;
+  if (FSection = '') or (FKey = '') then
+    TaskError('section and key attributes are required');
+  Ini := TIniFile.Create(PathToSystem(
+    (Parent as TIniTask).FIniFile));
+  try
+    Ini.WriteString(FSection, FKey, FValue);
+  finally
+    Ini.Free;
   end;
-  IniFlush(FileName);
 end;
 
 initialization

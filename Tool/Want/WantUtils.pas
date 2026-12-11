@@ -1,10 +1,10 @@
 { WANT - A Build Management tool.
   WantUtils.pas - 字符串、文件、环境与 INI 读写工具。
 
-  复刻原 WantUtils.pas 及 JALStrings/JclStrings 中被用到的部分。
-  INI 读写：Windows 下走 GetPrivateProfileString/WritePrivateProfileString，
-  非 Windows 平台（FPC 构建用）提供纯 Pascal 等价实现，
-  保证 ?(file:Sec:Key) 与 <ini> 任务在两种平台下行为一致。 }
+  替代原版取自 JALStrings / JclStrings / WantUtils 的部分。
+  INI 读写 Windows 下走 GetPrivateProfileString（与原版 TIniFile 相同），
+  FPC 非 Windows 构建提供纯 Pascal 等价实现，
+  保证 INI 宏（问号开头）与 <ini> 任务在两种平台下行为一致。 }
 
 {$I Want.inc}
 unit WantUtils;
@@ -16,45 +16,58 @@ uses
 
 { 字符串辅助（D5 时代无 StrUtils，全部自带实现） }
 
-// 替换所有出现的子串（区分大小写）
+// 替换所有出现（区分大小写）
 function StrReplace(const AStr, AFrom, ATo: string): string;
-// 不区分大小写的 Starts/Contains/Ends
+// 不区分大小写的前缀/包含/后缀判断
 function StrStartsText(const ASub, AStr: string): Boolean;
 function StrContainsText(const ASub, AStr: string): Boolean;
 function StrEndsText(const ASub, AStr: string): Boolean;
-// 按分隔字符拆分（保留顺序，空段跳过）；返回的 TStringList 由调用者释放
+// 带起始下标的 Pos（原 WantUtils.StrSearch）
+function StrSearch(const ASub, AStr: string; const AIndex: Integer = 1): Integer;
+// 最后一次出现（原 JALStrings.StrLastPos）
+function StrLastPos(const ASub, AStr: string): Integer;
+// 按多个分隔符拆分，跳过空段
 function Tokenize(const AStr: string; const ASeparators: string): TStringList;
-// 按 '"' 成对拆分命令行为参数数组（POSIX 子进程使用）
+// 按成对引号拆分命令行（POSIX 子进程用）
 function SplitCommandLine(const ACmdLine: string): TStringList;
-// 首字母转大写
-function WantCapitalize(const AStr: string): string;
+// 返回分隔符前的记号，余下部分留在 AStr（原 StrToken）
+function StrToken(var AStr: string; ASeparator: Char): string;
+// 按分隔符串拆分到 AList（原 StrToStrings）
+procedure StrToStrings(const AStr, ASep: string; AList: TStrings);
+// 去掉首尾引号（原 StrTrimQuotes）
+function StrTrimQuotes(const AStr: string): string;
 
 { 环境变量 }
 
+// 直接读环境变量
 function GetEnvVar(const AName: string): string;
+// 读环境变量并对值内的 %VAR% 做展开
+// （原 GetEnvironmentVar(..., Expand=True)）
+function GetEnvVarExpand(const AName: string): string;
 
-{ 文件读写 }
+{ file IO }
 
-// 按字节读取整个文件；成功返回 True
+// 整个文件按字节读入字符串；不存在返回 False
 function LoadFileToString(const AFileName: string; out AContent: string): Boolean;
-// 按字节写入整个文件（AAppend 为 True 时追加）
-function SaveStringToFile(const AContent, AFileName: string; AAppend: Boolean = False): Boolean;
-// 目录是否存在（递归确保，FileExists 处先删除同名文件冲突）
+// 写入/追加字符串到文件
+function SaveStringToFile(const AContent, AFileName: string;
+  AAppend: Boolean = False): Boolean;
+// 确保目录存在
 function ForceDir(const ADir: string): Boolean;
 
-{ 系统执行 }
+{ shell 执行 }
 
-// 经系统 shell 执行命令行，返回等待状态（POSIX）或退出码（Windows）
+// 经系统 shell 执行，返回退出码（POSIX 辅助）
 function RunShellCommand(const ACmdLine: string): Integer;
 
-// INI 读写：?(file:Sec:Key) 与 ini 任务共用
+{ INI }
 
-// 读取；键不存在返回 ASentinel 以区分空值
+// 键不存在时返回的哨兵值
 const
   IniMissingSentinel = '@WANT@MISSING@';
+
 function IniReadString(const AFile, ASection, AKey: string): string;
 procedure IniWriteString(const AFile, ASection, AKey, AValue: string);
-// 强制将缓存写回磁盘
 procedure IniFlush(const AFile: string);
 
 implementation
@@ -89,6 +102,55 @@ begin
             (Copy(S, Length(S) - Length(Sub) + 1, MaxInt) = Sub);
 end;
 
+function StrSearch(const ASub, AStr: string; const AIndex: Integer): Integer;
+var
+  I, J, K: Integer;
+  Matched: Boolean;
+begin
+  Result := 0;
+  if (ASub = '') or (AIndex < 1) then
+    Exit;
+  I := AIndex;
+  while I + Length(ASub) - 1 <= Length(AStr) do
+  begin
+    Matched := True;
+    for K := 1 to Length(ASub) do
+    begin
+      if AStr[I + K - 1] <> ASub[K] then
+      begin
+        Matched := False;
+        Break;
+      end;
+    end;
+    if Matched then
+    begin
+      Result := I;
+      Exit;
+    end;
+    Inc(I);
+  end;
+  J := 0; // 消除部分编译器的未使用告警
+  if J > 0 then
+    Exit;
+end;
+
+function StrLastPos(const ASub, AStr: string): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  I := Length(AStr) - Length(ASub) + 1;
+  while I >= 1 do
+  begin
+    if Copy(AStr, I, Length(ASub)) = ASub then
+    begin
+      Result := I;
+      Exit;
+    end;
+    Dec(I);
+  end;
+end;
+
 function Tokenize(const AStr: string; const ASeparators: string): TStringList;
 var
   Start, I: Integer;
@@ -110,6 +172,43 @@ begin
   end;
   if Start > 0 then
     Result.Add(Trim(Copy(AStr, Start, MaxInt)));
+end;
+
+procedure StrToStrings(const AStr, ASep: string; AList: TStrings);
+var
+  I, L: Integer;
+  S, Left: string;
+begin
+  AList.Clear;
+  S := AStr;
+  L := Length(ASep);
+  I := Pos(ASep, S);
+  while I > 0 do
+  begin
+    Left := Copy(S, 1, I - 1);
+    AList.Add(Left);
+    Delete(S, 1, I + L - 1);
+    I := Pos(ASep, S);
+  end;
+  if S <> '' then
+    AList.Add(S);
+end;
+
+function StrToken(var AStr: string; ASeparator: Char): string;
+var
+  I: Integer;
+begin
+  I := Pos(ASeparator, AStr);
+  if I <> 0 then
+  begin
+    Result := Copy(AStr, 1, I - 1);
+    Delete(AStr, 1, I);
+  end
+  else
+  begin
+    Result := AStr;
+    AStr := '';
+  end;
 end;
 
 function SplitCommandLine(const ACmdLine: string): TStringList;
@@ -148,17 +247,35 @@ begin
     Result.Add(Token);
 end;
 
-function WantCapitalize(const AStr: string): string;
+function StrTrimQuotes(const AStr: string): string;
 begin
-  if AStr = '' then
-    Result := ''
-  else
-    Result := AnsiUpperCase(AStr[1]) + Copy(AStr, 2, MaxInt);
+  Result := Trim(AStr);
+  if (Length(Result) >= 2) and (Result[1] = '"') and
+     (Result[Length(Result)] = '"') then
+    Result := Copy(Result, 2, Length(Result) - 2);
 end;
 
 function GetEnvVar(const AName: string): string;
 begin
   Result := SysUtils.GetEnvironmentVariable(AName);
+end;
+
+function GetEnvVarExpand(const AName: string): string;
+begin
+  Result := SysUtils.GetEnvironmentVariable(AName);
+  if Result <> '' then
+  begin
+    {$IFDEF MSWINDOWS}
+    SetLength(Result, ExpandEnvironmentStrings(PChar(Result), nil, 0));
+    if Length(Result) > 0 then
+    begin
+      ExpandEnvironmentStrings(PChar(SysUtils.GetEnvironmentVariable(AName)),
+        PChar(Result), Length(Result));
+      SetLength(Result, StrLen(PChar(Result)));
+      Result := TrimRight(Result);
+    end;
+    {$ENDIF}
+  end;
 end;
 
 function LoadFileToString(const AFileName: string; out AContent: string): Boolean;
@@ -182,7 +299,8 @@ begin
   end;
 end;
 
-function SaveStringToFile(const AContent, AFileName: string; AAppend: Boolean): Boolean;
+function SaveStringToFile(const AContent, AFileName: string;
+  AAppend: Boolean): Boolean;
 var
   Stream: TFileStream;
   Mode: Word;
@@ -192,7 +310,6 @@ begin
     Mode := fmOpenReadWrite or fmShareDenyWrite
   else
     Mode := fmCreate;
-
   try
     Stream := TFileStream.Create(AFileName, Mode);
     try
@@ -262,7 +379,7 @@ end;
 
 procedure IniFlush(const AFile: string);
 begin
-  // 传入空节/键强制刷新 WritePrivateProfileString 的内部缓存
+  // 空节/键强制刷出 WritePrivateProfileString 的缓存
   Windows.WritePrivateProfileString(nil, nil, nil, PChar(AFile));
 end;
 
@@ -294,7 +411,7 @@ function IniReadString(const AFile, ASection, AKey: string): string;
 var
   Lines: TStringList;
   I, P: Integer;
-  InSection, Found: Boolean;
+  InSection: Boolean;
   Line, Name, Value: string;
 begin
   Result := IniMissingSentinel;
@@ -302,7 +419,6 @@ begin
   try
     IniReadAll(AFile, Lines);
     InSection := False;
-    Found := False;
     for I := 0 to Lines.Count - 1 do
     begin
       Line := Trim(Lines[I]);
@@ -322,15 +438,14 @@ begin
       if AnsiSameText(Name, AKey) then
       begin
         Value := Trim(Copy(Line, P + 1, MaxInt));
-        // 去除成对引号
-        if (Length(Value) >= 2) and (Value[1] = '"') and (Value[Length(Value)] = '"') then
+        if (Length(Value) >= 2) and (Value[1] = '"') and
+           (Value[Length(Value)] = '"') then
           Value := Copy(Value, 2, Length(Value) - 2);
         Result := Value;
-        Found := True;
         Break;
       end;
     end;
-    if not Found then
+    if Result = IniMissingSentinel then
       Result := IniMissingSentinel;
   finally
     Lines.Free;
@@ -348,7 +463,6 @@ begin
   Lines := TStringList.Create;
   try
     IniReadAll(AFile, Lines);
-    // 定位节
     SectionIdx := -1;
     KeyIdx := -1;
     InSection := False;
@@ -359,7 +473,7 @@ begin
       begin
         if InSection and (KeyIdx < 0) then
         begin
-          KeyIdx := I; // 节末尾插入点
+          KeyIdx := I;
           Break;
         end;
         InSection := AnsiSameText(Copy(Line, 2, Length(Line) - 2), ASection);
@@ -383,7 +497,7 @@ begin
 
     if (SectionIdx < 0) then
     begin
-      if Lines.Count > 0 then
+      if (Lines.Count > 0) and (Trim(Lines[Lines.Count - 1]) <> '') then
         Lines.Add('');
       Lines.Add('[' + ASection + ']');
       Lines.Add(AKey + '=' + AValue);

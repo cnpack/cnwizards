@@ -1,10 +1,12 @@
 { WANT - A Build Management tool.
-  FileTasks.pas - 文件集与文件操作任务（复刻原 FileTasks.pas）。
+  FileTasks.pas - 文件集与文件操作（复刻原 FileTasks.pas 中
+  CnWizards 构建用到的行为）。
 
-  元素：copy / move / delete / mkdir / touch，及文件集子元素 include / exclude。
-  include/exclude 模式支持 * ? 通配与 ** 跨目录匹配；
-  默认排除 **/%*%、**/*.bak、**/dunit.ini（复刻原 DefaultExcludes）。
-  注意：'file' 是 Pascal 保留字，故经由 HandleSpecialAttribute 处理。 }
+  元素：copy / move / delete / mkdir / touch，文件集子元素
+  include / exclude（模式支持 '*'、'?' 与跨目录的 '**'）。
+  默认排除：**/%*%、**/*.bak、**/dunit.ini。消息复刻原版
+  （'fileset basepath=%s'、'nothing to delete'、' %4d files from %s'、
+  'del <路径>'、'to %s'、'<源> -> <目标>'）。 }
 
 {$I Want.inc}
 unit FileTasks;
@@ -21,7 +23,7 @@ type
   TExcludeElement = class(TScriptElement)
   end;
 
-  { 文件集基础：include/exclude 子元素的模式存放在元素 Name 中 }
+  { 文件集基础：include/exclude 模式保存在元素 Name 中 }
   TFileSetTask = class(TTask)
   private
     FDir: string;
@@ -34,7 +36,8 @@ type
     procedure ExpandPattern(const APattern: string; AExcludes: TStrings;
       ABaseDir: string; AFiles: TStrings);
     procedure WalkFiles(const ADir: string; AFiles: TStrings);
-    function IsExcluded(const AFileName, ARelative: string; AExcludes: TStrings): Boolean;
+    function IsExcluded(const AFileName, ARelative: string;
+      AExcludes: TStrings): Boolean;
   public
     constructor Create; override;
   published
@@ -53,7 +56,7 @@ type
 
   TTouchTask = class(TTask)
   private
-    FFile: string;
+    FTouchFile: string;
   public
     procedure Execute; override;
     function HandleSpecialAttribute(const AName, AValue: string): Boolean; override;
@@ -110,7 +113,7 @@ end;
 function TFileSetTask.GetBaseDir: string;
 begin
   if FDir = '' then
-    Result := Project.BaseDir
+    Result := Project.GetBasePath
   else
     Result := Project.ResolvePath(FDir);
 end;
@@ -133,6 +136,9 @@ begin
       else if Child[I] is TExcludeElement then
         Excludes.Add(Project.Expand(Child[I].Name));
     end;
+    // 原版 delete：给了 dir 但无显式文件集 -> dir/**
+    if (Includes.Count = 0) and (FDir <> '') then
+      Includes.Add(PathToUniversal(FDir) + '/**');
     if FDefaultExcludes then
       for I := Low(DefaultExcludePatterns) to High(DefaultExcludePatterns) do
         Excludes.Add(DefaultExcludePatterns[I]);
@@ -147,8 +153,8 @@ begin
   end;
 end;
 
-procedure TFileSetTask.ExpandPattern(const APattern: string; AExcludes: TStrings;
-  ABaseDir: string; AFiles: TStrings);
+procedure TFileSetTask.ExpandPattern(const APattern: string;
+  AExcludes: TStrings; ABaseDir: string; AFiles: TStrings);
 var
   Pattern, DirPart, MaskPart: string;
   RelTemplate, FullPattern: string;
@@ -187,7 +193,7 @@ begin
 
   if Pos('**', DirPart) > 0 then
   begin
-    // '**' 跨目录匹配：取 '**' 之前的固定部分为遍历根
+    // '**' 跨目录：遍历 '**' 之前的固定部分
     WalkBase := DirPart;
     P := Pos('**', WalkBase);
     WalkBase := Copy(WalkBase, 1, P - 1);
@@ -296,27 +302,29 @@ procedure TMkDirTask.Execute;
 var
   Dir: string;
 begin
+  Dir := PathToSystem(ToAbsolutePath(FDir));
+  Log('creating dir ' + Dir, vlVerbose);
   if FDir = '' then
-    raise ETaskError.Create('<dir> attribute not set');
-  Dir := Project.ResolvePath(FDir);
-  if DirectoryExists(Dir) then
-    Exit;
-  if FileExists(Dir) then
-    raise ETaskError.Create(Format('cannot create dir %s. A file is in the way.', [Dir]));
-  Log(Format('creating dir %s', [Dir]), vlVerbose);
-  if not ForceDir(Dir) then
-    raise ETaskError.Create(Format('cannot create dir %s.', [Dir]));
+    TaskError('<dir> attribute not set');
+  if not DirectoryExists(Dir) then
+  begin
+    if FileExists(Dir) then
+      TaskFailure(Format('cannot create dir %s. A file is in the way.', [FDir]));
+    Log(ToRelativePath(FDir));
+    ForceDirectories(Dir);
+    if not DirectoryExists(Dir) then
+      TaskFailure(Format('cannot create dir %s.', [FDir]));
+  end;
 end;
 
 { TTouchTask }
 
-function TTouchTask.HandleSpecialAttribute(const AName, AValue: string): Boolean;
+function TTouchTask.HandleSpecialAttribute(const AName,
+  AValue: string): Boolean;
 begin
+  Result := True;
   if AnsiSameText(AName, 'file') then
-  begin
-    FFile := AValue;
-    Result := True;
-  end
+    FTouchFile := AValue
   else
     Result := inherited HandleSpecialAttribute(AName, AValue);
 end;
@@ -326,9 +334,9 @@ var
   FileName: string;
   Stream: TFileStream;
 begin
-  if FFile = '' then
-    raise ETaskError.Create('<file> attribute not set');
-  FileName := Project.ResolvePath(FFile);
+  if FTouchFile = '' then
+    TaskError('<file> attribute not set');
+  FileName := PathToSystem(Project.ResolvePath(FTouchFile));
   if FileExists(FileName) then
   begin
     Stream := TFileStream.Create(FileName, fmOpenReadWrite or fmShareDenyNone);
@@ -339,18 +347,17 @@ begin
     end;
   end
   else
-    SaveStringToFile('', FileName);
+    StringToFile(FileName, '');
 end;
 
 { TDeleteTask }
 
-function TDeleteTask.HandleSpecialAttribute(const AName, AValue: string): Boolean;
+function TDeleteTask.HandleSpecialAttribute(const AName,
+  AValue: string): Boolean;
 begin
+  Result := True;
   if AnsiSameText(AName, 'file') then
-  begin
-    FFile := AValue;
-    Result := True;
-  end
+    FFile := AValue
   else
     Result := inherited HandleSpecialAttribute(AName, AValue);
 end;
@@ -386,16 +393,21 @@ begin
         Log('nothing to delete', vlVerbose);
         Exit;
       end;
-      Log(Format(' %4d files from %s', [Files.Count, Base]), vlVerbose);
+      if FDir <> '' then
+        Log(Format(' %4d files from %s', [Files.Count, ToRelativePath(FDir)]))
+      else
+        Log(Format(' %4d files from %s', [Files.Count, ToRelativePath(Base)]));
     end;
 
     Failed := '';
     for I := 0 to Files.Count - 1 do
     begin
       FileName := Files[I];
-      // 安全检查：不允许删除文件集基准目录之外的文件
+      Log('del ' + FileName, vlVerbose);
+      // 不允许删除文件集基准目录之外的文件
       if (FDir <> '') and (RelativePath(Base, FileName) = FileName) then
-        raise ETaskError.Create(Format('Will not scratch %s outside of %s', [FileName, Base]));
+        raise ETaskError.Create(Format('Will not scratch %s outside of %s',
+          [FileName, Base]));
       Attr := FileGetAttr(FileName);
       if (Attr >= 0) and ((Attr and faReadOnly) <> 0) then
       begin
@@ -415,7 +427,7 @@ begin
       end;
     end;
     if Failed <> '' then
-      raise ETaskError.Create(Format('Could not delete %s', [Failed]));
+      TaskFailure(Format('Could not delete %s', [Failed]));
   finally
     Files.Free;
   end;
@@ -428,7 +440,7 @@ var
   Src, Dst: TFileStream;
   Age: LongInt;
 begin
-  ForceDir(ExtractFilePath(ATo));
+  ForceDirectories(ExtractFilePath(ATo));
   Src := TFileStream.Create(AFrom, fmOpenRead or fmShareDenyWrite);
   try
     Dst := TFileStream.Create(ATo, fmCreate);
@@ -440,7 +452,7 @@ begin
   finally
     Src.Free;
   end;
-  // 保留时间戳
+  // 保留原始时间戳
   Age := FileAge(AFrom);
   if Age >= 0 then
   begin
@@ -477,17 +489,14 @@ var
   Dest: string;
 begin
   if (FToFile = '') and (FToDir = '') then
-    raise ETaskError.Create('todir or tofile attribute is required');
+    TaskError('todir or tofile attribute is required');
   Files := TStringList.Create;
   try
     CollectFileList(Files);
-    if Files.Count = 0 then
-      raise ETaskError.Create('no files matched the fileset');
+    // Original behavior: an empty fileset is silently skipped, no error raised
     if FToFile <> '' then
     begin
       FToFile := Project.ResolvePath(FToFile);
-      if Files.Count > 1 then
-        raise ETaskError.Create('tofile requires exactly one matching file');
       Dest := FToFile;
     end
     else
@@ -496,18 +505,17 @@ begin
       Dest := FToDir;
     end;
 
-    Log(Format('to %s', [Dest]), vlVerbose);
+    Log(Format('to %s', [ToRelativePath(FToDir)]));
     for I := 0 to Files.Count - 1 do
     begin
       if FToDir <> '' then
         Dest := DestFor(Files[I]);
-      Log(Format('%s -> %s', [Files[I], Dest]), vlDebug);
+      Log(Format(' %s -> %s', [Files[I], Dest]), vlVerbose);
       try
         CopyOne(Files[I], Dest);
       except
         on E: Exception do
-          raise ETaskError.Create(Format('could not copy %s to %s: %s',
-            [Files[I], Dest, E.Message]));
+          TaskFailure(Format('could not copy %s to %s', [Files[I], Dest]));
       end;
     end;
     AfterCopy(Files);
@@ -524,7 +532,8 @@ var
 begin
   for I := 0 to AFiles.Count - 1 do
     if not SysUtils.DeleteFile(AFiles[I]) then
-      raise ETaskError.Create(Format('Could not move %s to %s', [AFiles[I], DestFor(AFiles[I])]));
+      TaskFailure(Format('Could not move %s to %s',
+        [AFiles[I], DestFor(AFiles[I])]));
 end;
 
 initialization

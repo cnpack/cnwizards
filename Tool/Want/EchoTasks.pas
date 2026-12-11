@@ -1,12 +1,10 @@
 { WANT - A Build Management tool.
   EchoTasks.pas - 输出任务（复刻原 EchoTasks.pas）。
 
-  两种模式：
-  1. message/text 模式：输出消息（支持多行文本，展开属性）；
-  2. input+file 模式（CnPack 扩展）：读入模板文件，展开全部属性后写出，
-     CnWizards 的 .rc/.inc 模板即由此生成；
-  3. file 模式：将 message 写入文件（可 append）。
-  level 可取 error/warning/normal/verbose/debug。 }
+  message/text 记录到日志（或写入文件）；text 块做去缩进处理
+  （去掉开头空行、剥离公共缩进）；input 文件内容追加在 text 之后，
+  整体做宏展开；带 file 属性时结果写入该文件（append=true 时把
+  已有内容前置），输出恒以换行结尾。 }
 
 {$I Want.inc}
 unit EchoTasks;
@@ -14,90 +12,120 @@ unit EchoTasks;
 interface
 
 uses
-  SysUtils, Classes, WantClasses, WantUtils;
+  SysUtils, Classes, Math, WantClasses, WantUtils, WildPaths;
 
 type
   TEchoTask = class(TTask)
-  private
+  protected
     FMessage: string;
     FText: string;
     FFile: string;
     FAppend: Boolean;
-    FLevel: string;
+    FLevel: TLogLevel;
     FInput: string;
-    function ParseLevel: TLogLevel;
+    function FormatText: string;
   public
+    constructor Create; override;
     procedure Execute; override;
-    function HandleSpecialAttribute(const AName, AValue: string): Boolean; override;
   published
-    property Message: string read FMessage write FMessage;
-    property Text: string read FText write FText;
-    property Input: string read FInput write FInput;
-    property Append: Boolean read FAppend write FAppend;
-    property Level: string read FLevel write FLevel;
+    property _message: string read FMessage write FMessage;
+    property _text: string read FText write FText;
+    property _file: string read FFile write FFile;
+    property append: Boolean read FAppend write FAppend;
+    property level: TLogLevel read FLevel write FLevel;
+    property input: string read FInput write FInput;
   end;
 
 implementation
 
-{ TEchoTask }
-
-function TEchoTask.ParseLevel: TLogLevel;
+constructor TEchoTask.Create;
 begin
-  Result := vlNormal;
-  if AnsiSameText(FLevel, 'error') then
-    Result := vlErrors
-  else if AnsiSameText(FLevel, 'warning') then
-    Result := vlWarnings
-  else if AnsiSameText(FLevel, 'verbose') then
-    Result := vlVerbose
-  else if AnsiSameText(FLevel, 'debug') then
-    Result := vlDebug;
-end;
-
-function TEchoTask.HandleSpecialAttribute(const AName, AValue: string): Boolean;
-begin
-  if AnsiSameText(AName, 'file') then
-  begin
-    FFile := AValue;
-    Result := True;
-  end
-  else
-    Result := inherited HandleSpecialAttribute(AName, AValue);
+  inherited Create;
+  FLevel := vlNormal;
 end;
 
 procedure TEchoTask.Execute;
 var
-  Msg, Content, Dest: string;
+  Msg: string;
 begin
-  if FInput <> '' then
+  inherited Execute;
+  Msg := Project.Expand(FMessage + FormatText);
+  if FFile = '' then
+    Log(Msg, FLevel)
+  else
   begin
-    // 模板模式：读入 input，展开属性后写入 file
-    Dest := Project.ResolvePath(FInput);
-    if not LoadFileToString(Dest, Content) then
-      raise ETaskError.Create(Format('file "%s" not found', [FInput]));
-    Content := Project.Expand(Content);
-    Dest := Project.ResolvePath(FFile);
-    if not SaveStringToFile(Content, Dest, FAppend) then
-      raise ETaskError.Create(Format('无法写入文件 "%s"', [FFile]));
-    Log(Format('%s -> %s', [FInput, FFile]), vlVerbose);
-    Exit;
+    if FInput = '' then
+      Log(ToRelativePath(FFile), vlVerbose)
+    else
+      Log(Format('%s -> %s', [ToRelativePath(FInput), ToRelativePath(FFile)]), vlVerbose);
+    AboutToScratchPath(FFile);
+
+    if Copy(Msg, Length(Msg), 1) <> #10 then
+      Msg := AdjustLineBreaks(Msg + #10);
+
+    if FAppend and PathIsFile(FFile) then
+      Msg := FileToString(PathToSystem(FFile)) + Msg;
+    StringToFile(PathToSystem(FFile), Msg);
   end;
+end;
 
-  Msg := Project.Expand(FMessage);
-  if Msg = '' then
-    Msg := Project.Expand(FText);
+function TEchoTask.FormatText: string;
+var
+  S: TStringList;
+  Lead: Integer;
+  I, P: Integer;
+begin
+  S := TStringList.Create;
+  try
+    S.Text := FText;
+    Lead := MaxInt;
 
-  if FFile <> '' then
-  begin
-    // 写文件模式
-    Dest := Project.ResolvePath(FFile);
-    if not SaveStringToFile(Msg, Dest, FAppend) then
-      raise ETaskError.Create(Format('无法写入文件 "%s"', [FFile]));
-    Log(Format('%s -> %s', [Copy(Msg, 1, 40), FFile]), vlVerbose);
-    Exit;
+    // 去掉开头的空行
+    while (S.Count > 0) and (S[0] = '') do
+      S.Delete(0);
+
+    // 找出首个非空白列
+    for I := 0 to S.Count - 1 do
+    begin
+      if Length(Trim(S[I])) = 0 then
+        Continue;
+      Lead := Min(Lead, Length(S[I]));
+      for P := 1 to Lead do
+      begin
+        if not (S[I][P] in [' ', #9]) then
+        begin
+          Lead := P;
+          Break;
+        end;
+      end;
+      if Lead <= 0 then
+        Break;
+    end;
+
+    if Lead > 0 then
+    begin
+      // 剥离公共缩进
+      for I := 0 to S.Count - 1 do
+        S[I] := Copy(S[I], Lead, MaxInt);
+    end;
+
+    Result := S.Text;
+
+    // input 文件内容追加其后，与文本一起展开
+    if FInput <> '' then
+    begin
+      if not FileExists(PathToSystem(FInput)) then
+        TaskFailure(Format('file "%s" not found', [PathToSystem(FInput)]));
+      try
+        Result := Result + FileToString(PathToSystem(FInput));
+      except
+        on E: Exception do
+          TaskFailure(Format('%s: %s', [FInput, E.Message]));
+      end;
+    end;
+  finally
+    S.Free;
   end;
-
-  Log(Msg, ParseLevel);
 end;
 
 initialization

@@ -1,175 +1,277 @@
 { WANT - A Build Management tool.
-  ConsoleScriptRunner.pas - 控制台入口（复刻原 ConsoleScriptRunner.pas）。
+  ConsoleScriptRunner.pas - 命令行入口（复刻原版）。
 
-  命令行：
-    want [选项] [目标...]
-  选项（区分大小写：-D 为属性定义，-d 为调试输出）：
-    -f <file> / -buildfile <file>   指定构建脚本（亦支持 -f<file>）
-    -D<name>[=<value>]              定义属性
-    -v / -verbose                   详细输出
-    -d / -debug                     调试输出
-    -q / -quiet                     安静模式
-    -nocolor                        关闭着色
-    -version                        显示版本
-  复刻输出：横幅、buildfile:、BUILD FAILED / Build complete. }
+  命令行（开关字符 '-' 与 '/'）：
+    -h -H -? -help   输出版权与用法后退出码 2
+    -v -version      输出版本后退出码 2
+    -L               输出许可信息后退出码 3
+    -buildfile <f>   构建文件（默认：可执行文件同名 .xml，逐级向上
+                     查找，再找 build.xml）
+    -Dname[=value]   定义属性（先于脚本解析生效，与原版一致）
+    -verbose / -debug / -q -quiet -warnings / -nocolor / -n
+    其余参数          一律视为目标名
+
+  命令行解析出错时先以 vlErrors 打印消息再重新抛出；
+  EWantException 以退出码 1 结束（消息已打印），其余异常打印消息后
+  以退出码 2 结束。 }
 
 {$I Want.inc}
 unit ConsoleScriptRunner;
 
 interface
 
-procedure Run;
+uses
+  SysUtils, Classes,
+  WildPaths, WantClasses, BuildListeners, ConsoleListener, ScriptRunner,
+  Win32Implementations;
+
+type
+  TConsoleScriptRunner = class(TScriptRunner)
+  protected
+    FBuildFile: string;
+    FTargets: TStringList;
+    procedure ParseCommandLine(AProject: TProject); virtual;
+    function ParseArgument(AProject: TProject; var N: Integer;
+      const AArgument: string): Boolean; virtual;
+    function ParseOption(AProject: TProject; var N: Integer;
+      const ASwitch: string): Boolean; virtual;
+    function GetUseColor: Boolean;
+    procedure SetUseColor(AValue: Boolean);
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure CreateListener; override;
+    property UseColor: Boolean read GetUseColor write SetUseColor;
+    procedure Execute; virtual;
+  end;
+
+const
+  C_EOL = #13#10;
+
+function Copyright: string;
+procedure Usage;
 
 implementation
 
 uses
-  SysUtils, Classes, WantClasses, BuildListeners, ConsoleListener,
-  ScriptRunner, Win32Implementations;
+  WantUtils;
 
-procedure PrintBanner;
-var
-  Ver: string;
+function Copyright: string;
 begin
-  Ver := GetFileVersionString('');
-  if Ver = '' then
-    Ver := WANT_VERSION;
-  Writeln('WANT - A Build Management Tool. v', Ver);
-  Writeln('Reimplemented by AI for CnPack.');
-  Writeln('');
+  Result :=
+    'WANT - A Build Management tool. v' + GetFileVersionString('') + C_EOL +
+    'Copyright (c) 2001-2003 Juancarlo Anez, Caracas, Venezuela.' + C_EOL +
+    'All rights reserved' + C_EOL;
 end;
 
-procedure PrintUsage;
+procedure Usage;
 begin
-  Writeln('Usage: want [options] [targets ...]');
-  Writeln('  -f <file>            build file (default: want.xml or build.xml)');
-  Writeln('  -buildfile <file>    same as -f');
-  Writeln('  -D<name>[=<value>]   define a property');
-  Writeln('  -v, -verbose         verbose output');
-  Writeln('  -d, -debug           debug output');
-  Writeln('  -q, -quiet           quiet output');
-  Writeln('  -nocolor             disable colored output');
-  Writeln('  -version             print version and exit');
+  Writeln(
+    'Usage:' + C_EOL +
+    '  want [options] [target]' + C_EOL +
+    C_EOL +
+    'Options:' + C_EOL +
+    '  -h, -H, -?, -help      Displays this help text.' + C_EOL +
+    '  -L                     Displays licensing information.' + C_EOL +
+    '  -buildfile <file>      Specifies the build file. Default is want.xml' + C_EOL +
+    '  -Dname=value           Define property "name".' + C_EOL +
+    '  -q, -quiet, -warnings  Be very quiet. ' + C_EOL +
+    '  -verbose               Be extra verbose.' + C_EOL +
+    '  -debug                 Print debugging information.' + C_EOL +
+    '  -nocolor               Do not use color in console output.');
 end;
 
-procedure Run;
+function License: string;
+begin
+  // 原版从 'LICENSE' TEXT 资源加载；此处为等价内容
+  Result :=
+    Copyright + C_EOL +
+    'This library is free software; you can redistribute it and/or' + C_EOL +
+    'modify it under the terms of the GNU Lesser General Public' + C_EOL +
+    'License as published by the Free Software Foundation; either' + C_EOL +
+    'version 2.1 of the License, or (at your option) any later version.' + C_EOL +
+    C_EOL +
+    'WANT uses the following third party libraries which may be licensed' + C_EOL +
+    'under different terms. Visit the library web sites or see the specific' + C_EOL +
+    'source code directories for details.' + C_EOL +
+    C_EOL +
+    '  The JCL (JEDI Code Library).' + C_EOL +
+    '  http://www.delphi-jedi.org/' + C_EOL +
+    C_EOL +
+    '  PCRE -- Perl regular expressions library.' + C_EOL +
+    '  Written by: Philip Hazel <ph10@cam.ac.uk>' + C_EOL +
+    '  Copyright (c) 1997-2000 University of Cambridge' + C_EOL +
+    '  http://www.pcre.org/' + C_EOL +
+    C_EOL +
+    '  paszlib -- Pascal translation of zlib' + C_EOL +
+    '  zlib.h -- Interface of the ''zlib'' general purpose compression library' + C_EOL +
+    '  Copyright (C) 1995-1998 Jean-loup Gailly and Mark Adler' + C_EOL +
+    '  http://www.tu-chemnitz.de/~nomssi/paszlib.html' + C_EOL +
+    C_EOL +
+    '  Info-ZIP.' + C_EOL +
+    '  http://www.info-zip.org/pub/infozip/Info-ZIP.html' + C_EOL +
+    C_EOL +
+    '  Copyright (C) Luu Tran <luutran@geocities.com>' + C_EOL +
+    '  http://xnews.3dnews.net/' + C_EOL;
+end;
+
+procedure More(const AText: string);
 var
+  S: TStringList;
   I: Integer;
-  Arg, LowArg: string;
-  ExplicitFile: string;
-  Targets: TStringList;
-  Defines: TStringList;
-  Listener: TConsoleListener;
-  Runner: TScriptRunner;
-  VersionOnly, OptVerbose, OptDebug, OptQuiet, OptNoColor: Boolean;
-  BuildFile: string;
 begin
-  Targets := TStringList.Create;
-  Defines := TStringList.Create;
-  Listener := nil;
-  Runner := nil;
-  VersionOnly := False;
-  OptVerbose := False;
-  OptDebug := False;
-  OptQuiet := False;
-  OptNoColor := False;
+  // 原版按 "---" 行分页显示；此处不做分页，
+  // 直接全部输出
+  S := TStringList.Create;
   try
-    try
-      I := 1;
-      while I <= ParamCount do
-      begin
-        Arg := ParamStr(I);
-        LowArg := AnsiLowerCase(Arg);
-        if LowArg = '-version' then
-          VersionOnly := True
-        else if (LowArg = '-f') or (LowArg = '-buildfile') then
-        begin
-          Inc(I);
-          if I > ParamCount then
-          begin
-            Writeln('Unknown commandline option: ', Arg);
-            PrintUsage;
-            Halt(2);
-          end;
-          ExplicitFile := ParamStr(I);
-        end
-        else if Copy(LowArg, 1, 2) = '-f' then
-          ExplicitFile := Copy(Arg, 3, MaxInt) // -f<file>
-        else if (Copy(Arg, 1, 2) = '-D') and (Length(Arg) > 2) then
-          Defines.Add(Copy(Arg, 3, MaxInt))   // -D<name>=<value>
-        else if (Arg = '-D') and (I < ParamCount) then
-        begin
-          Inc(I);                              // -D <name>=<value>
-          Defines.Add(ParamStr(I));
-        end
-        else if (Arg = '-v') or (LowArg = '-verbose') then
-          OptVerbose := True
-        else if (Arg = '-d') or (LowArg = '-debug') then
-          OptDebug := True
-        else if (Arg = '-q') or (LowArg = '-quiet') then
-          OptQuiet := True
-        else if LowArg = '-nocolor' then
-          OptNoColor := True
-        else if (Copy(Arg, 1, 1) = '-') and (Arg <> '-') then
-          // 未识别的选项按目标名处理（CnPack 目标名可带 '-' 前缀，如 -prepare）
-          Targets.Add(Arg)
-        else
-          Targets.Add(Arg);
-        Inc(I);
-      end;
-
-      PrintBanner;
-      if VersionOnly then
-      begin
-        ExitCode := 0;
-        Exit;
-      end;
-
-      Listener := TConsoleListener.Create;
-      Listener.Verbose := OptVerbose or OptDebug;
-      Listener.Debug := OptDebug;
-      Listener.Quiet := OptQuiet;
-      Listener.NoColor := OptNoColor;
-
-      Runner := TScriptRunner.Create;
-      Runner.Listener := Listener;
-      Runner.CliProperties.Assign(Defines);
-
-      // 先定位构建文件，再输出
-      BuildFile := Runner.FindBuildFile(ExplicitFile);
-      Writeln('buildfile: ', ExtractFileName(BuildFile));
-      Writeln('');
-
-      if Targets.Count = 0 then
-        Runner.ExecuteFile(BuildFile, '')
-      else
-        for I := 0 to Targets.Count - 1 do
-          Runner.ExecuteFile(BuildFile, Targets[I]);
-
-      Writeln('');
-      Writeln('Build complete.');
-      ExitCode := 0;
-    except
-      on E: EWantException do
-      begin
-        Writeln('');
-        Writeln('BUILD FAILED');
-        Writeln(E.Message);
-        ExitCode := 1;
-      end;
-      on E: Exception do
-      begin
-        Writeln('');
-        Writeln('BUILD FAILED');
-        Writeln(E.ClassName + ': ' + E.Message);
-        ExitCode := 1;
-      end;
-    end;
+    StrToStrings(AText, C_EOL, S);
+    for I := 0 to S.Count - 1 do
+      Writeln(S[I]);
   finally
-    Runner.Free;
-    Listener.Free;
-    Targets.Free;
-    Defines.Free;
+    S.Free;
   end;
+end;
+
+{ TConsoleScriptRunner }
+
+constructor TConsoleScriptRunner.Create;
+begin
+  inherited Create;
+  FTargets := TStringList.Create;
+end;
+
+destructor TConsoleScriptRunner.Destroy;
+begin
+  FTargets.Free;
+  inherited Destroy;
+end;
+
+procedure TConsoleScriptRunner.CreateListener;
+begin
+  Listener := TConsoleListener.Create;
+end;
+
+function TConsoleScriptRunner.GetUseColor: Boolean;
+begin
+  Result := TConsoleListener(Listener).UseColor;
+end;
+
+procedure TConsoleScriptRunner.SetUseColor(AValue: Boolean);
+begin
+  TConsoleListener(Listener).UseColor := AValue;
+end;
+
+procedure TConsoleScriptRunner.Execute;
+var
+  Project: TProject;
+begin
+  Project := TProject.Create;
+  try
+    Project.Listener := Listener;
+    ParseCommandLine(Project);
+    if FBuildFile = '' then
+      FBuildFile := FindBuildFile(True);
+    LoadProject(Project, FBuildFile);
+    BuildProject(Project, FTargets);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TConsoleScriptRunner.ParseCommandLine(AProject: TProject);
+var
+  P: Integer;
+  Param: string;
+begin
+  try
+    P := 1;
+    while P <= ParamCount do
+    begin
+      Param := ParamStr(P);
+      if (Param[1] = '-') or (Param[1] = '/') then
+      begin
+        if not ParseOption(AProject, P, Copy(Param, 2, MaxInt)) then
+          raise EWantError.Create('Unknown commandline option: ' + Param);
+      end
+      else if not ParseArgument(AProject, P, Param) then
+        raise EWantError.Create('Don''t know what to do with argument : ' + Param);
+      Inc(P);
+    end;
+  except
+    on E: Exception do
+    begin
+      Listener.Log(vlErrors, E.Message);
+      raise;
+    end;
+  end;
+end;
+
+function TConsoleScriptRunner.ParseArgument(AProject: TProject;
+  var N: Integer; const AArgument: string): Boolean;
+begin
+  FTargets.Add(AArgument);
+  Result := True;
+end;
+
+function TConsoleScriptRunner.ParseOption(AProject: TProject; var N: Integer;
+  const ASwitch: string): Boolean;
+var
+  PropName, PropValue: string;
+  EqPos: Integer;
+begin
+  Result := True;
+  if (ASwitch = 'h') or (ASwitch = 'H') or (ASwitch = '?') or
+     (ASwitch = 'help') then
+  begin
+    Writeln(Copyright);
+    Usage;
+    Halt(2);
+  end
+  else if (ASwitch = 'v') or (ASwitch = 'version') or (ASwitch = '-version') then
+  begin
+    Writeln(Copyright);
+    Halt(2);
+  end
+  else if ASwitch = 'L' then
+  begin
+    More(License);
+    Halt(3);
+  end
+  else if ASwitch = 'buildfile' then
+  begin
+    Inc(N);
+    if N <= ParamCount then
+      FBuildFile := ToPath(ParamStr(N));
+  end
+  else if ASwitch = 'verbose' then
+    Listener.Level := vlVerbose
+  else if ASwitch = 'debug' then
+  begin
+    Listener.Level := vlDebug;
+    Log(vlDebug, 'Parsing commandline');
+  end
+  else if (ASwitch = 'quiet') or (ASwitch = 'q') or (ASwitch = 'warnings') then
+    Listener.Level := vlQuiet
+  else if ASwitch = 'n' then
+  begin
+    // NoChanges 标志 - 仅为选项兼容保留
+  end
+  else if ASwitch = 'nocolor' then
+    UseColor := False
+  else if Copy(ASwitch, 1, 1) = 'D' then
+  begin
+    // -Dname[=value] 在脚本加载之前定义属性
+    PropName := Copy(ASwitch, 2, MaxInt);
+    EqPos := Pos('=', PropName);
+    if EqPos = 0 then
+      EqPos := Length(PropName) + 1;
+    PropValue := Copy(PropName, EqPos + 1, MaxInt);
+    PropName := Copy(PropName, 1, EqPos - 1);
+    PropValue := StrTrimQuotes(PropValue);
+    AProject.SetProperty(PropName, PropValue);
+  end
+  else
+    Result := False;
 end;
 
 end.

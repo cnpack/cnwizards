@@ -1,12 +1,20 @@
 { WANT - A Build Management tool.
   ExecTasks.pas - 进程执行任务（复刻原 ExecTasks.pas）。
 
-  元素：exec / shell，子元素 arg。
-  - errorlevel：允许的退出码上限，超过则任务失败（failonerror=false 时不失败）；
-  - defaultfilters=true 时按输出行内容检测错误/警告（复刻原默认过滤器：
-    [Ee]rror|ERROR|[Ff]atal|FATAL -> 错误，[Ww]arning|WARNING -> 警告），
-    仅影响输出着色与日志级别，不改变失败判定；
-  - output：将输出重定向写入文件。 }
+  元素：exec / shell，子元素 arg（value / path 属性）。
+
+  复刻的原版语义：
+  - exec 先以 vlNormal 记录可执行文件名，verbose 记录完整命令行；
+  - defaultfilters=true 置 quiet=true 并安装默认过滤器
+    （[Ee]rror、ERROR、[Ff]atal、FATAL / [Ww]arning、WARNING）；
+    quiet 模式下只有命中过滤器的行被记录（错误 -> vlErrors、
+    警告 -> vlWarnings、普通过滤器 -> vlNormal），其余输出行全部丢弃；
+  - 非 quiet 时每行输出按 vlNormal 记录；
+  - errorlevel：退出码超过它且 failonerror（默认 true）时任务失败；
+  - output：把输出行重定向写入文件（相对任务当前目录）；
+  - SkipLines：丢弃最前 N 行输出；
+  - shell 经 COMSPEC 执行（cmd.exe /c ...）；
+  - filter / errorfilter / warningfilter 可多次出现，逐条累加。 }
 
 {$I Want.inc}
 unit ExecTasks;
@@ -21,43 +29,49 @@ type
   private
     FValue: string;
   published
-    property Value: string read FValue write FValue;
+    property value: string read FValue write FValue;
   end;
 
   TCustomExecTask = class(TTask)
   protected
-    // 子类（DelphiTasks 等）跨单元访问，故为 protected
-    FBasedir: string;
-    FArguments: string;
     FExecutable: string;
+    FArguments: TStringList;   // 'arguments' 属性经 CommaText 存取
     FSkipLines: Integer;
     FFailOnError: Boolean;
     FErrorLevel: Integer;
     FOutput: string;
     FQuiet: Boolean;
-    FFilter: string;
-    FErrorFilter: string;
-    FWarningFilter: string;
+    FFilters: TStringList;
+    FErrorFilters: TStringList;
+    FWarningFilters: TStringList;
     FDefaultFilters: Boolean;
-    function BuildArguments: string;
-    procedure ResolvePaths(var AExe, ACwd: string);
-    procedure RunCommand;
-    procedure HandleLine(const ALine: string);
+    function BuildExecutable: string; virtual;
+    function BuildArguments: string; virtual;
+    function BuildCmdLine: string; virtual;
+    procedure SetArguments(AValue: string);
+    function GetArguments: string;
+    // 供 exec/dcc/brcc 的输出处理共用
+    procedure HandleOutput(Child: TChildProcess);
+    procedure HandleOutputLine(Line: string); virtual;
+    function MatchFilterList(AList: TStrings; const ALine: string): Boolean;
+    // 应用 defaultfilters -> quiet=true 并安装默认过滤器（原版 Init）
+    procedure InitExecTask;
+    procedure SetExecQuiet(AValue: Boolean);
+    procedure Run(ACmdLine: string);
   public
     constructor Create; override;
+    destructor Destroy; override;
+    procedure Execute; override;
+    function HandleSpecialAttribute(const AName, AValue: string): Boolean; override;
   published
-    property Basedir: string read FBasedir write FBasedir;
-    property Arguments: string read FArguments write FArguments;
+    property Arguments: string read GetArguments write SetArguments;
     property Executable: string read FExecutable write FExecutable;
     property SkipLines: Integer read FSkipLines write FSkipLines;
-    property FailOnError: Boolean read FFailOnError write FFailOnError;
-    property ErrorLevel: Integer read FErrorLevel write FErrorLevel;
-    property Output: string read FOutput write FOutput;
-    property Quiet: Boolean read FQuiet write FQuiet;
-    property Filter: string read FFilter write FFilter;
-    property ErrorFilter: string read FErrorFilter write FErrorFilter;
-    property WarningFilter: string read FWarningFilter write FWarningFilter;
-    property DefaultFilters: Boolean read FDefaultFilters write FDefaultFilters;
+    property failonerror: Boolean read FFailOnError write FFailOnError;
+    property errorlevel: Integer read FErrorLevel write FErrorLevel;
+    property output: string read FOutput write FOutput;
+    property quiet: Boolean read FQuiet write FQuiet;
+    property defaultfilters: Boolean read FDefaultFilters write FDefaultFilters;
   end;
 
   TExecTask = class(TCustomExecTask)
@@ -65,13 +79,9 @@ type
     procedure Execute; override;
   end;
 
-  TShellTask = class(TCustomExecTask)
-  private
-    FCommand: string;
-  public
-    procedure Execute; override;
-  published
-    property Command: string read FCommand write FCommand;
+  TShellTask = class(TExecTask)
+  protected
+    function BuildExecutable: string; override;
   end;
 
 implementation
@@ -79,150 +89,218 @@ implementation
 constructor TCustomExecTask.Create;
 begin
   inherited Create;
+  FArguments := TStringList.Create;
+  FFilters := TStringList.Create;
+  FErrorFilters := TStringList.Create;
+  FWarningFilters := TStringList.Create;
   FFailOnError := True;
-  FErrorLevel := 0;
-  FSkipLines := 0;
+end;
+
+destructor TCustomExecTask.Destroy;
+begin
+  FArguments.Free;
+  FFilters.Free;
+  FErrorFilters.Free;
+  FWarningFilters.Free;
+  inherited Destroy;
+end;
+
+function TCustomExecTask.GetArguments: string;
+begin
+  Result := FArguments.CommaText;
+end;
+
+procedure TCustomExecTask.SetArguments(AValue: string);
+begin
+  FArguments.CommaText := AValue;
+end;
+
+function TCustomExecTask.HandleSpecialAttribute(const AName,
+  AValue: string): Boolean;
+begin
+  // 可多次出现的多值属性（原 GetFilters/AddFilter）
+  Result := True;
+  if AnsiSameText(AName, 'filter') then
+    FFilters.Add(AValue)
+  else if AnsiSameText(AName, 'errorfilter') then
+    FErrorFilters.Add(AValue)
+  else if AnsiSameText(AName, 'warningfilter') then
+    FWarningFilters.Add(AValue)
+  else
+    Result := inherited HandleSpecialAttribute(AName, AValue);
+end;
+
+procedure TCustomExecTask.SetExecQuiet(AValue: Boolean);
+begin
+  // 供子类设置输出过滤用的 exec quiet
+  // （dcc 为 -Q 开关另设一个 quiet 字段）
+  FQuiet := AValue;
+end;
+
+procedure TCustomExecTask.InitExecTask;
+begin
+  // 原 TCustomExecTask.Init：在 configure（执行）期运行，
+  // quiet:=true 会覆盖显式给出的 quiet 属性
+  if FDefaultFilters then
+  begin
+    FQuiet := True;
+    FErrorFilters.Add('[Ee]rror');
+    FErrorFilters.Add('ERROR');
+    FErrorFilters.Add('[Ff]atal');
+    FErrorFilters.Add('FATAL');
+    FWarningFilters.Add('[Ww]arning');
+    FWarningFilters.Add('WARNING');
+  end;
+end;
+
+function TCustomExecTask.BuildExecutable: string;
+begin
+  // 原 TCustomExecTask.ToSystemPath：含空格的路径加引号
+  Result := PathToSystem(FExecutable);
+  if Pos(' ', Result) > 0 then
+    Result := '"' + Trim(Result) + '"';
 end;
 
 function TCustomExecTask.BuildArguments: string;
 var
   I: Integer;
-  Arg: string;
 begin
-  Result := Project.Expand(FArguments);
+  // CommaText 会破坏内容 - 用空格拼接（见原版单元测试注释）
+  Result := '';
+  for I := 0 to FArguments.Count - 1 do
+    Result := Result + ' ' + FArguments[I];
   for I := 0 to ChildCount - 1 do
-  begin
     if Child[I] is TArgElement then
-    begin
-      Arg := Project.Expand(TArgElement(Child[I]).Value);
-      if Arg <> '' then
-      begin
-        if Result <> '' then
-          Result := Result + ' ';
-        Result := Result + Arg;
-      end;
-    end;
-  end;
+      Result := Result + ' ' + Project.Expand(TArgElement(Child[I]).FValue);
+  Result := Trim(Result);
 end;
 
-procedure TCustomExecTask.ResolvePaths(var AExe, ACwd: string);
+function TCustomExecTask.BuildCmdLine: string;
 begin
-  if FBasedir <> '' then
-    ACwd := Project.ResolvePath(FBasedir)
-  else
-    ACwd := Project.BaseDir;
-  AExe := Project.Expand(FExecutable);
-  if AExe = '' then
-    raise ETaskError.Create('executable attribute is required');
-  if (Pos('\', AExe) > 0) or (Pos('/', AExe) > 0) then
-    AExe := Project.ResolvePath(AExe);
-  // ResolvePath 返回 WildPaths 归一化形式（'/' 分隔符），
-  // 传给 OS 前统一转系统分隔符，并剥离可能混入的首尾引号
-  AExe := PathToSystem(Trim(AExe));
-  ACwd := PathToSystem(Trim(ACwd));
-  if (Length(AExe) >= 2) and (AExe[1] = '"') and (AExe[Length(AExe)] = '"') then
-    AExe := Copy(AExe, 2, Length(AExe) - 2);
-end;
-
-procedure TCustomExecTask.HandleLine(const ALine: string);
-begin
-  if FDefaultFilters and
-     (StrContainsText('error', ALine) or StrContainsText('fatal', ALine)) then
-  begin
-    LogError(ALine);
-    Exit;
-  end;
-  if FDefaultFilters and StrContainsText('warning', ALine) then
-  begin
-    LogWarning(ALine);
-    Exit;
-  end;
-  if (FErrorFilter <> '') and StrContainsText(FErrorFilter, ALine) then
-  begin
-    LogError(ALine);
-    Exit;
-  end;
-  if (FWarningFilter <> '') and StrContainsText(FWarningFilter, ALine) then
-  begin
-    LogWarning(ALine);
-    Exit;
-  end;
-  Log(ALine, vlNormal);
-end;
-
-procedure TCustomExecTask.RunCommand;
-var
-  Exe, Cwd, Args: string;
-  Proc: TChildProcess;
-  I, Skip: Integer;
-  LineOut: string;
-begin
-  ResolvePaths(Exe, Cwd);
-  Args := BuildArguments;
-  if not FQuiet then
-  begin
-    Log(Format('executable=%s', [Exe]), vlVerbose);
-    Log(Format('arguments=%s', [Args]), vlVerbose);
-  end;
-
-  Proc := GetChildProcessClass.Create;
-  try
-    Proc.Executable := Exe;
-    Proc.Parameters := Args;
-    Proc.CurrentDir := Cwd;
-    Proc.Execute;
-
-    Skip := FSkipLines;
-    for I := 0 to Proc.Output.Count - 1 do
-    begin
-      if Skip > 0 then
-      begin
-        Dec(Skip);
-        Continue;
-      end;
-      HandleLine(Proc.Output[I]);
-    end;
-
-    if FOutput <> '' then
-    begin
-      LineOut := '';
-      for I := 0 to Proc.Output.Count - 1 do
-        LineOut := LineOut + Proc.Output[I] + #13#10;
-      if not SaveStringToFile(LineOut, Project.ResolvePath(FOutput)) then
-        LogWarning(Format('could not write output to "%s"', [FOutput]))
-      else
-        Log(Format('output to "%s"', [FOutput]), vlVerbose);
-    end;
-
-    if FFailOnError and (Proc.ExitCode > FErrorLevel) then
-      raise ETaskFailure.Create(Format('Exit code was %d', [Proc.ExitCode]));
-  finally
-    Proc.Free;
-  end;
+  Result := Trim(Trim(BuildExecutable) + ' ' + BuildArguments);
 end;
 
 procedure TExecTask.Execute;
 begin
-  RunCommand;
+  // 原 TExecTask.Execute：以 vlNormal 记录可执行文件名
+  Log(PathFile(FExecutable));
+  Log('executable=' + PathToUniversal(FExecutable), vlDebug);
+  Log('arguments=' + BuildArguments, vlDebug);
+  inherited Execute;
 end;
 
-procedure TShellTask.Execute;
+procedure TCustomExecTask.Execute;
 var
-  SavedExe: string;
+  CmdLine: string;
 begin
-  if FCommand = '' then
-    raise ETaskError.Create('command attribute is required');
-  SavedExe := FExecutable;
-  try
-    // 经 COMSPEC 执行（复刻原版 cmd.exe /c 行为）
-    FExecutable := GetEnvVar('COMSPEC');
-    if FExecutable = '' then
-      FExecutable := 'cmd.exe';
-    FArguments := '/c ' + Project.Expand(FCommand);
-    RunCommand;
-  finally
-    FExecutable := SavedExe;
+  InitExecTask;
+  Log('currentDir=' + GetCurrentDirStr, vlDebug);
+  CmdLine := BuildCmdLine;
+  Log(CmdLine, vlVerbose);
+  Run(CmdLine);
+end;
+
+procedure TCustomExecTask.HandleOutput(Child: TChildProcess);
+var
+  Line: string;
+  LineNo: Integer;
+  OutFile: Text;
+begin
+  LineNo := 0;
+  if FOutput <> '' then
+  begin
+    Log('output to "' + FOutput + '"', vlVerbose);
+    AssignFile(OutFile, PathToSystem(FOutput));
+    Rewrite(OutFile);
   end;
+  try
+    // 跳过最前 SkipLines 行输出
+    while not Child.EOF do
+    begin
+      if LineNo >= FSkipLines then
+        Break;
+      Child.ReadLine;
+      Inc(LineNo);
+    end;
+
+    while not Child.EOF do
+    begin
+      Line := Child.ReadLine;
+      Log('output :' + Line, vlDebug);
+      if FOutput <> '' then
+        Writeln(OutFile, Line)
+      else
+        HandleOutputLine(Line);
+    end;
+  finally
+    if FOutput <> '' then
+      CloseFile(OutFile);
+  end;
+end;
+
+function TCustomExecTask.MatchFilterList(AList: TStrings;
+  const ALine: string): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 0 to AList.Count - 1 do
+    if StrContainsText(AList[I], ALine) then
+    begin
+      Result := True;
+      Break;
+    end;
+end;
+
+procedure TCustomExecTask.HandleOutputLine(Line: string);
+begin
+  if not FQuiet then
+    Log(Line)
+  else
+  begin
+    // quiet：只有命中过滤器的行显示，其余丢弃
+    if MatchFilterList(FErrorFilters, Line) then
+      Log(Line, vlErrors)
+    else if MatchFilterList(FWarningFilters, Line) then
+      Log(Line, vlWarnings)
+    else if MatchFilterList(FFilters, Line) then
+      Log(Line)
+  end;
+end;
+
+procedure TCustomExecTask.Run(ACmdLine: string);
+var
+  Child: TChildProcess;
+  ExitCode: Integer;
+begin
+  Child := GetChildProcessClass.Create;
+  try
+    try
+      Child.Run(ACmdLine);
+    except
+      on E: Exception do
+        TaskFailure(E.Message);
+    end;
+    HandleOutput(Child);
+    ExitCode := Integer(Child.ExitCode);
+    if (ExitCode > FErrorLevel) and FFailOnError then
+      TaskFailure(Format('Exit code was %d', [ExitCode]));
+  finally
+    Child.Free;
+  end;
+end;
+
+{ TShellTask }
+
+function TShellTask.BuildExecutable: string;
+var
+  ComSpec: string;
+begin
+  ComSpec := GetEnvVar('COMSPEC');
+  if ComSpec <> '' then
+    Result := ComSpec + ' /c ' + inherited BuildExecutable
+  else
+    Result := 'cmd.exe /c ' + inherited BuildExecutable;
 end;
 
 initialization

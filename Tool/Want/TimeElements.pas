@@ -1,11 +1,10 @@
 { WANT - A Build Management tool.
-  TimeElements.pas - 时间戳任务（复刻原 elements/TimeElements.pas）。
+  TimeElements.pas - 时间戳元素（复刻原 TimeElements.pas）。
 
-  元素：tstamp，子元素 format（property + pattern）。
-  tstamp 执行时内置设置 DSTAMP = yyyymmdd、TSTAMP = hhnnss、
-  TODAY = mmm ddd d yyyy；format 子元素按 pattern
-  （SysUtils.FormatDateTime 格式，CnPack 用法 pattern="yyyy-mm-dd"）
-  设置属性。 }
+  tstamp 设置属性 dstamp（yyyymmdd）、tstamp（hhnn，仅时与分，
+  与原版一致）、today、year、month、day、hour、minute、second、
+  ticks；format 子元素把 pattern 应用于 tstamp 时刻后写入
+  property 指定的属性。 }
 
 {$I Want.inc}
 unit TimeElements;
@@ -19,15 +18,18 @@ type
   TFormatElement = class(TScriptElement)
   private
     FPattern: string;
+    FStamp: TDateTime;
     FTargetProperty: string;
   public
     procedure ExecuteStamp;
     function HandleSpecialAttribute(const AName, AValue: string): Boolean; override;
   published
-    property Pattern: string read FPattern write FPattern;
+    property pattern: string read FPattern write FPattern;
   end;
 
-  TTStampTask = class(TTask)
+  TTStampElement = class(TScriptElement)
+  private
+    FTime: TDateTime;
   public
     procedure Execute; override;
   end;
@@ -36,13 +38,12 @@ implementation
 
 { TFormatElement }
 
-function TFormatElement.HandleSpecialAttribute(const AName, AValue: string): Boolean;
+function TFormatElement.HandleSpecialAttribute(const AName,
+  AValue: string): Boolean;
 begin
+  Result := True;
   if AnsiSameText(AName, 'property') then
-  begin
-    FTargetProperty := AValue;
-    Result := True;
-  end
+    FTargetProperty := AValue
   else
     Result := inherited HandleSpecialAttribute(AName, AValue);
 end;
@@ -50,27 +51,50 @@ end;
 procedure TFormatElement.ExecuteStamp;
 begin
   if FTargetProperty = '' then
-    raise ETaskError.Create('format 需要 property 属性');
+    TaskError('property attribute is required');
   if FPattern = '' then
-    raise ETaskError.Create('pattern attribute is required');
-  Project.SetProperty(FTargetProperty, FormatDateTime(Project.Expand(FPattern), Now));
+    TaskError('pattern attribute is required');
+  Project.SetProperty(FTargetProperty, FormatDateTime(FPattern, FStamp));
 end;
 
-{ TTStampTask }
+{ TTStampElement }
 
-procedure TTStampTask.Execute;
+procedure TTStampElement.Execute;
 var
   I: Integer;
+  El: TScriptElement;
 begin
-  Project.SetProperty('DSTAMP', FormatDateTime('yyyymmdd', Now));
-  Project.SetProperty('TSTAMP', FormatDateTime('hhnnss', Now));
-  Project.SetProperty('TODAY', FormatDateTime('mmm ddd d yyyy', Now));
-  for I := 0 to ChildCount - 1 do
-    if Child[I] is TFormatElement then
-      TFormatElement(Child[I]).ExecuteStamp;
+  if Enabled then
+  begin
+    FTime := Now;
+    Project.SetProperty('dstamp', FormatDateTime('yyyymmdd', FTime));
+    Project.SetProperty('tstamp', FormatDateTime('hhnn', FTime));
+    Project.SetProperty('today', FormatDateTime('mmm ddd d yyyy', FTime));
+
+    Project.SetProperty('year', FormatDateTime('yyyy', FTime));
+    Project.SetProperty('month', FormatDateTime('mm', FTime));
+    Project.SetProperty('day', FormatDateTime('dd', FTime));
+
+    Project.SetProperty('hour', FormatDateTime('hh', FTime));
+    Project.SetProperty('minute', FormatDateTime('nn', FTime));
+    Project.SetProperty('second', FormatDateTime('ss', FTime));
+
+    Project.SetProperty('ticks', Format('%8.8d',
+      [Round(24 * 60 * 60 * 1000 * Frac(FTime))]));
+
+    for I := 0 to ChildCount - 1 do
+    begin
+      El := Child[I];
+      if El is TFormatElement then
+      begin
+        TFormatElement(El).FStamp := FTime;
+        TFormatElement(El).ExecuteStamp;
+      end;
+    end;
+  end;
 end;
 
 initialization
-  RegisterElement('tstamp', TTStampTask, [TTarget, TProject]);
-  RegisterElement('format', TFormatElement, [TTStampTask]);
+  RegisterElement('tstamp', TTStampElement, [TTarget, TProject]);
+  RegisterElement('format', TFormatElement, [TTStampElement]);
 end.

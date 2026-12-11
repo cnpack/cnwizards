@@ -1,9 +1,13 @@
 { WANT - A Build Management tool.
-  Win32Implementations.pas - 平台相关实现（复刻原 Win32Implementations.pas）。
+  Win32Implementations.pas - 平台相关实现。
 
-  - 自身 VERSIONINFO 读取（控制台横幅版本号），失败时回退 WANT_VERSION；
-  - 注册表查询 Delphi/C++Builder 根目录（dcc/brcc 定位编译器）。
-  非 Windows 平台（FPC 语法检查/构建）提供空实现。 }
+  - 自身 VERSIONINFO 的 FileVersion 读取（控制台版本信息）；
+  - 注册表读取 Delphi / C++Builder 安装根目录
+    （SOFTWARE\Borland\Delphi|C++Builder\<版本>\RootDir），
+    供 dcc / brcc 定位编译器；
+  - 版本根键下的用户选项读取（Library 搜索路径）。
+
+  非 Windows（FPC）构建提供空实现。 }
 
 {$I Want.inc}
 unit Win32Implementations;
@@ -11,14 +15,16 @@ unit Win32Implementations;
 interface
 
 uses
-  SysUtils, Classes, WantClasses {$IFDEF MSWINDOWS}, Windows, Registry {$ENDIF};
+  SysUtils, Classes {$IFDEF MSWINDOWS}, Windows, Registry {$ENDIF};
 
-// 读自身或指定文件的 FileVersion 字符串
+// 指定文件的 FileVersion 串（'' 表示自身）；POSIX 下回退
 function GetFileVersionString(const AFileName: string): string;
 
-// 在注册表中查找 Delphi（或 C++Builder）某版本的安装根目录。
-// AVersionKey 形如 '7.0'；找不到返回 ''。
+// Delphi/C++Builder 版本的注册表根目录（'7.0'）；无则返回空
 function BorlandRootDir(const AVersionKey: string; ABCB: Boolean = False): string;
+
+// 版本根键下的用户选项（原 ReadUserOption）
+function BorlandUserOption(const AKey, AName, AVer: string): string;
 
 implementation
 
@@ -29,6 +35,7 @@ const
 
 function GetFileVersionString(const AFileName: string): string;
 var
+  FName: string;
   Size: DWord;
   Handle: DWord;
   Buffer: Pointer;
@@ -38,15 +45,17 @@ var
 begin
   Result := '';
   if AFileName = '' then
-    Exit;
-  Size := GetFileVersionInfoSize(PChar(AFileName), Handle);
+    FName := ParamStr(0)
+  else
+    FName := AFileName;
+  Size := GetFileVersionInfoSize(PChar(FName), Handle);
   if Size = 0 then
     Exit;
   GetMem(Buffer, Size);
   try
-    if not GetFileVersionInfo(PChar(AFileName), 0, Size, Buffer) then
+    if not GetFileVersionInfo(PChar(FName), 0, Size, Buffer) then
       Exit;
-    // 先试常规英文代码页，再试 0809
+    // 先试标准美式代码页，再试英式
     SubBlock := 'StringFileInfo\040904B0\FileVersion';
     if not VerQueryValue(Buffer, PChar(SubBlock), Pointer(Value), ValueLen) then
     begin
@@ -100,6 +109,23 @@ begin
   end;
 end;
 
+function BorlandUserOption(const AKey, AName, AVer: string): string;
+var
+  Reg: TRegistry;
+  Root: string;
+begin
+  Result := '';
+  Root := 'SOFTWARE\Borland\Delphi\' + AVer + '\' + AKey;
+  Reg := TRegistry.Create(KEY_READ);
+  try
+    Reg.RootKey := HKEY_CURRENT_USER;
+    if Reg.OpenKeyReadOnly(Root) and Reg.ValueExists(AName) then
+      Result := Reg.ReadString(AName);
+  finally
+    Reg.Free;
+  end;
+end;
+
 {$ELSE}
 
 function GetFileVersionString(const AFileName: string): string;
@@ -108,6 +134,11 @@ begin
 end;
 
 function BorlandRootDir(const AVersionKey: string; ABCB: Boolean): string;
+begin
+  Result := '';
+end;
+
+function BorlandUserOption(const AKey, AName, AVer: string): string;
 begin
   Result := '';
 end;

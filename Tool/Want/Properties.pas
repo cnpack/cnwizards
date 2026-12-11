@@ -1,13 +1,9 @@
 { WANT - A Build Management tool.
   Properties.pas - property 任务（复刻原 elements/Properties.pas）。
 
-  用法：
-  - name + value：设置属性（value 以 '=' 开头时求值表达式，CnPack 扩展，
-    如 value 形如 =(1 + .Build.old)）；
-  - name + file：读入文件内容作为属性值；
-  - file（+可选 section）：从属性文件（name=value 行）或 INI 节装载属性，
-    每个键成为一个属性。
-  overwrite=false 时仅在属性未定义时设置。 }
+  name/value 赋值采用先到先得语义（overwrite=false 时不覆盖，
+  除非给出 overwrite 属性）；file/section 变体读取 INI 的整个节
+  或属性文件（'#' 开头的行跳过）。 }
 
 {$I Want.inc}
 unit Properties;
@@ -15,136 +11,74 @@ unit Properties;
 interface
 
 uses
-  SysUtils, Classes, WantClasses, WantUtils, WantExpr;
+  SysUtils, Classes, IniFiles, WantClasses, WantUtils, WildPaths;
 
 type
-  TPropertyElement = class(TTask)
-  private
+  TPropertyElement = class(TScriptElement)
+  protected
     FValue: string;
-    FFile: string;
+    FFileName: string;
     FSection: string;
     FOverwrite: Boolean;
-    // 从文件装载属性：无 section 时按 name=value 行；有 section 时按 INI 节
-    procedure LoadFromPropertyFile(const AFileName, ASection: string);
+    procedure ProcessFile;
   public
-    constructor Create; override;
     procedure Execute; override;
-    function HandleSpecialAttribute(const AName, AValue: string): Boolean; override;
   published
-    property Value: string read FValue write FValue;
-    property Section: string read FSection write FSection;
-    property Overwrite: Boolean read FOverwrite write FOverwrite;
+    property value: string read FValue write FValue;
+    property _file: string read FFileName write FFileName;
+    property section: string read FSection write FSection;
+    property overwrite: Boolean read FOverwrite write FOverwrite;
   end;
 
 implementation
 
-{ TPropertyElement }
-
-constructor TPropertyElement.Create;
+procedure TPropertyElement.Execute;
 begin
-  inherited Create;
-  FOverwrite := True;
-end;
-
-function TPropertyElement.HandleSpecialAttribute(const AName, AValue: string): Boolean;
-begin
-  if AnsiSameText(AName, 'file') then
+  if Enabled then
   begin
-    FFile := AValue;
-    Result := True;
-  end
-  else
-    Result := inherited HandleSpecialAttribute(AName, AValue);
+    // 原 RequireAttributes(['name|file', 'value|file'])
+    if not (HasAttribute('name') or HasAttribute('file')) then
+      TaskError('name or file attribute is required');
+    if not (HasAttribute('value') or HasAttribute('file')) then
+      TaskError('value or file attribute is required');
+    if FFileName <> '' then
+      ProcessFile
+    else
+      Project.SetProperty(Name, FValue, FOverwrite);
+  end;
 end;
 
-procedure TPropertyElement.LoadFromPropertyFile(const AFileName, ASection: string);
+procedure TPropertyElement.ProcessFile;
 var
-  Content: string;
-  Lines: TStringList;
-  I, P: Integer;
-  Line, Key, Value: string;
-  InSection: Boolean;
+  I: Integer;
+  IniFile: TMemIniFile;
+  PropList: TStringList;
+  N, V: string;
 begin
-  if not LoadFileToString(AFileName, Content) then
-    raise ETaskError.Create(Format('file "%s" not found', [FFile]));
-  Lines := TStringList.Create;
+  PropList := TStringList.Create;
   try
-    Lines.Text := Content;
-    InSection := ASection = '';
-    for I := 0 to Lines.Count - 1 do
+    if FSection <> '' then
     begin
-      Line := Trim(Lines[I]);
-      if (Line = '') or (Line[1] = '#') or (Line[1] = ';') then
-        Continue;
-      if (ASection <> '') and (Length(Line) >= 2) and (Line[1] = '[') and
-         (Line[Length(Line)] = ']') then
-      begin
-        InSection := AnsiSameText(Copy(Line, 2, Length(Line) - 2), ASection);
-        Continue;
+      IniFile := TMemIniFile.Create(PathToSystem(ToAbsolutePath(FFileName)));
+      try
+        if IniFile.SectionExists(FSection) then
+          IniFile.ReadSectionValues(FSection, PropList);
+      finally
+        IniFile.Free;
       end;
-      if not InSection then
-        Continue;
-      P := Pos('=', Line);
-      if P = 0 then
-        Continue;
-      Key := Trim(Copy(Line, 1, P - 1));
-      Value := Trim(Copy(Line, P + 1, MaxInt));
-      if Key = '' then
-        raise ETaskError.Create(Format('%s(%d): property name missing', [FFile, I + 1]));
-      if FOverwrite or (Project.GetProperty(Key) = '') then
-        Project.SetProperty(Key, Project.Expand(Value));
+    end
+    else
+      PropList.LoadFromFile(PathToSystem(ToAbsolutePath(FFileName)));
+    for I := PropList.Count - 1 downto 0 do
+    begin
+      N := PropList.Names[I];
+      V := PropList.Values[N];
+      if (N <> '') and (N[1] <> '#') then
+        Project.SetProperty(N, V, FOverwrite);
     end;
   finally
-    Lines.Free;
+    PropList.Free;
   end;
-end;
-
-procedure TPropertyElement.Execute;
-var
-  PropName, PropValue, Content, Expr: string;
-  I, Depth: Integer;
-begin
-  PropName := Project.Expand(Name);
-  if (PropName = '') and (FFile = '') then
-    raise ETaskError.Create('property name missing');
-
-  if FFile <> '' then
-  begin
-    if PropName = '' then
-      LoadFromPropertyFile(Project.ResolvePath(FFile), Project.Expand(FSection))
-    else
-    begin
-      // name + file：文件内容作为属性值
-      if not LoadFileToString(Project.ResolvePath(FFile), Content) then
-        raise ETaskError.Create(Format('file "%s" not found', [FFile]));
-      if FOverwrite or (Project.GetProperty(PropName) = '') then
-        Project.SetProperty(PropName, Content);
-    end;
-    Exit;
-  end;
-
-  // name + value
-  PropValue := Project.Expand(FValue);
-  // CnPack 扩展：value 形如 "={表达式}" 时求值整数表达式
-  if (PropValue <> '') and (PropValue[1] = '=') then
-  begin
-    Expr := Copy(PropValue, 2, MaxInt);
-    if (Expr <> '') and (Expr[1] = '{') then
-    begin
-      // 展开完成后第一个 '}' 即表达式结束（内层 ${} 已被解析）
-      I := Length(Expr) + 1;
-      for Depth := 1 to Length(Expr) do
-        if Expr[Depth] = '}' then
-        begin
-          I := Depth;
-          Break;
-        end;
-      Expr := Copy(Expr, 2, I - 2);
-    end;
-    PropValue := IntToStr(EvaluateExpression(Expr));
-  end;
-  if FOverwrite or (Project.GetProperty(PropName) = '') then
-    Project.SetProperty(PropName, PropValue);
 end;
 
 initialization
