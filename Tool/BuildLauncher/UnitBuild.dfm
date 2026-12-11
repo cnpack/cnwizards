@@ -1,9 +1,9 @@
 object AppBuillder: TAppBuillder
-  Left = 223
-  Top = 172
-  Width = 1077
-  Height = 596
-  Caption = 'Build Launcher for CnPack IDE Wizards - 2.0'
+  Left = 114
+  Top = 97
+  Width = 1166
+  Height = 710
+  Caption = 'Build Launcher for CnPack IDE Wizards - 2.1'
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
@@ -15,8 +15,8 @@ object AppBuillder: TAppBuillder
   OnCreate = FormCreate
   OnDestroy = FormDestroy
   DesignSize = (
-    1069
-    569)
+    1158
+    683)
   PixelsPerInch = 96
   TextHeight = 13
   object lbl1: TLabel
@@ -139,7 +139,7 @@ object AppBuillder: TAppBuillder
     Left = 16
     Top = 176
     Width = 457
-    Height = 378
+    Height = 492
     Anchors = [akLeft, akTop, akBottom]
     Columns = <
       item
@@ -160,8 +160,8 @@ object AppBuillder: TAppBuillder
   object mmoOutput: TMemo
     Left = 488
     Top = 16
-    Width = 569
-    Height = 538
+    Width = 658
+    Height = 652
     Anchors = [akLeft, akTop, akRight, akBottom]
     Color = clGray
     Font.Charset = DEFAULT_CHARSET
@@ -181,10 +181,8 @@ object AppBuillder: TAppBuillder
     Height = 17
     Hint = 'If Meet C++Builder 5 Compiler Bug, Check this'
     Caption = 'Use ShellExecute'
-    Checked = True
     ParentShowHint = False
     ShowHint = True
-    State = cbChecked
     TabOrder = 3
   end
 end

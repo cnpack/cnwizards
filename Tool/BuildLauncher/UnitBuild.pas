@@ -219,8 +219,23 @@ begin
     UpdateCmdPreview;
 
     PrepareCmd(Cmd, Param);
-    ShellExecute(0, 'open', PChar(Cmd), PChar(Param),
-      PChar(ExtractFilePath(Application.ExeName)), SW_SHOWNORMAL);
+    if chkShellExecute.Checked then
+    begin
+      ShellExecute(0, 'open', PChar(Cmd), PChar(Param),
+        PChar(ExtractFilePath(Application.ExeName)), SW_SHOWNORMAL)
+    end
+    else
+    begin
+      FStdioProcess.Free;
+      FStdioProcess := TCnStdioProcess.Create;
+      FStdioProcess.OnLine := StdioProcessLine;
+      FStdioProcess.OnExited := StdioProcessExited;
+      FStdioProcess.ApplicationName := Cmd;
+      FStdioProcess.CommandLine := Cmd + ' ' + Param;
+      FStdioProcess.WorkingDirectory := ExtractFilePath(Application.ExeName);
+      FStdioProcess.CreateNoWindow := True;
+      FStdioProcess.Start;
+    end;
   end;
 end;
 
