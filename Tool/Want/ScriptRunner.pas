@@ -45,6 +45,7 @@ type
       ALevel: TLogLevel = vlNormal);
     procedure Log(ALevel: TLogLevel; const AMsg: string);
     class function DefaultBuildFileName: string;
+    class function ArchBuildFileName: string;
     function FindBuildFile(const ABuildFile: string;
       ASearchUp: Boolean = False): string; overload;
     function FindBuildFile(ASearchUp: Boolean = False): string; overload;
@@ -55,6 +56,9 @@ type
 implementation
 
 uses
+{$IFDEF MSWINDOWS}
+  Windows,
+{$ENDIF}
   WildPaths, WantUtils;
 
 function StringToList(const ACommaText: string): TStringList;
@@ -78,6 +82,40 @@ begin
     Delete(S, 1, I);
   end;
 end;
+
+{$IFDEF MSWINDOWS}
+{ 运行环境是否为 64 位 Windows：64 位进程必在 64 位系统上；
+  32 位进程（如 D7 编译的 want.exe 在 Win64 下）用 IsWow64Process
+  动态探测 WOW64，Kernel32 无该导出（Win9x/老 NT）按 32 位处理。 }
+function IsWin64OS: Boolean;
+type
+  TIsWow64ProcessFunc = function(AProcess: THandle;
+    var AWow64: BOOL): BOOL; stdcall;
+var
+  Lib: THandle;
+  Proc: TIsWow64ProcessFunc;
+  Wow64: BOOL;
+begin
+{$IFDEF WIN64}
+  Result := True;
+{$ELSE}
+  Result := False;
+  Lib := GetModuleHandle(kernel32);
+  if Lib = 0 then
+    Exit;
+  Proc := GetProcAddress(Lib, 'IsWow64Process');
+  if not Assigned(Proc) then
+    Exit;
+  if Proc(GetCurrentProcess, Wow64) then
+    Result := Wow64;
+{$ENDIF}
+end;
+{$ELSE}
+function IsWin64OS: Boolean;
+begin
+  Result := False;
+end;
+{$ENDIF}
 
 constructor TScriptRunner.Create;
 begin
@@ -138,6 +176,18 @@ begin
   Result := LowerCase(ChangeFileExt(AppName, '.xml'));
 end;
 
+{ 按操作系统位数取缺省脚本名：want.exe -> want64.xml / want32.xml }
+class function TScriptRunner.ArchBuildFileName: string;
+var
+  Base: string;
+begin
+  Base := ChangeFileExt(DefaultBuildFileName, '');
+  if IsWin64OS then
+    Result := Base + '64.xml'
+  else
+    Result := Base + '32.xml';
+end;
+
 function TScriptRunner.FindBuildFile(const ABuildFile: string;
   ASearchUp: Boolean): string;
 var
@@ -174,7 +224,11 @@ end;
 
 function TScriptRunner.FindBuildFile(ASearchUp: Boolean): string;
 begin
-  Result := FindBuildFile(DefaultBuildFileName, ASearchUp);
+  // 64 位 Windows 先找 want64.xml，32 位先找 want32.xml，
+  // 未命中再回退 exe 同名的 want.xml，最后回退 build.xml
+  Result := FindBuildFile(ArchBuildFileName, ASearchUp);
+  if not PathIsFile(Result) then
+    Result := FindBuildFile(DefaultBuildFileName, ASearchUp);
   if not PathIsFile(Result) then
     Result := FindBuildFile(AntBuildFileName, ASearchUp);
   if not PathIsFile(Result) then

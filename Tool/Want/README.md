@@ -70,6 +70,8 @@ want [选项] [目标...]
   -v, -version           显示版本后退出码 2
   -L                     显示许可信息后退出码 3
   -buildfile <file>      指定脚本；默认 = 可执行文件同名 .xml（want.exe -> want.xml），
+                         且按 OS 位数先试同基础名的 64/32 变体（Win64 先找 want64.xml，
+                         Win32 先找 want32.xml，未命中再回退 want.xml），
                          从当前目录逐级向上查找，再找 build.xml
   -Dname[=value]         定义属性（先于脚本解析生效，脚本同名属性不会覆盖）
   -q, -quiet, -warnings  安静（只显示错误/警告）

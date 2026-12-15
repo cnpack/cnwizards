@@ -197,6 +197,7 @@ var
 begin
   Result := 0;
   FillChar(StartupInfo, SizeOf(StartupInfo), #0);
+  FillChar(ProcessInfo, SizeOf(ProcessInfo), #0);
   StartupInfo.cb := SizeOf(StartupInfo);
   StartupInfo.dwFlags := STARTF_USESTDHANDLES or STARTF_USESHOWWINDOW;
   StartupInfo.wShowWindow := SW_SHOW;

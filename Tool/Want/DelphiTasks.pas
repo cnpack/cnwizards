@@ -382,7 +382,9 @@ begin
   if FExeName <> '' then
   begin
     FToolPath := Project.Expand(FExeName);
-    // tool lives in <root>\bin\<tool>.exe -> root is two levels up
+    // exename 指向的编译器不存在时直接报错，不进入执行
+    if not PathIsFile(FToolPath) then
+      TaskError('Could not find ' + PathToSystem(FToolPath));
     FDelphiDir := PathDir(PathDir(FToolPath));
     FVersionFound := '';
     FVersionNumber := 0;

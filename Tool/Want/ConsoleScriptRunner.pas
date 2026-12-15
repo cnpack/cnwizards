@@ -73,7 +73,8 @@ begin
     'Options:' + C_EOL +
     '  -h, -H, -?, -help      Displays this help text.' + C_EOL +
     '  -L                     Displays licensing information.' + C_EOL +
-    '  -buildfile <file>      Specifies the build file. Default is want.xml' + C_EOL +
+    '  -buildfile <file>      Specifies the build file. Default is want64.xml on' + C_EOL +
+    '                         Win64, want32.xml on Win32, then want.xml' + C_EOL +
     '  -Dname=value           Define property "name".' + C_EOL +
     '  -q, -quiet, -warnings  Be very quiet. ' + C_EOL +
     '  -verbose               Be extra verbose.' + C_EOL +
