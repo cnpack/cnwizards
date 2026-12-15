@@ -1123,18 +1123,17 @@ begin
       Log('verbose=true', vlVerbose);
   end;
 
-  if (not FUseCFG) or HasAttribute('build') or HasAttribute('make') then
+  // build/make 按字段默认值无条件发射（原版 exe 行为：默认全量编译 -B，
+  // 避免 dcc64 复用同目录下上一次 32 位任务留下的 x86 DCU）
+  if FBuild then
   begin
-    if FBuild then
-    begin
-      Log('build=true', vlVerbose);
-      Result := Result + ' -B';
-    end
-    else if FMake then
-    begin
-      Log('make=true', vlVerbose);
-      Result := Result + ' -M';
-    end;
+    Log('build=true', vlVerbose);
+    Result := Result + ' -B';
+  end
+  else if FMake then
+  begin
+    Log('make=true', vlVerbose);
+    Result := Result + ' -M';
   end;
 
   case FMap of
