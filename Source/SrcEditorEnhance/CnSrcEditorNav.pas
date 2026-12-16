@@ -80,6 +80,9 @@ type
     FOldForwardImageIndex: Integer;
     FOldImageList: TCustomImageList;
     FLastUpdateTick: Cardinal;
+    FLastSeenFileName: string;
+    FLastSeenLine: Integer;
+    FLastSeenValid: Boolean;
     FBackMenu: TPopupMenu;
     FForwardMenu: TPopupMenu;
     FBackAction: TAction;
@@ -106,6 +109,7 @@ type
     procedure GotoSourceLine(Idx: Integer; SrcList, DstList: TStringList);
     procedure AppIdle(Sender: TObject); // 针对每个 EditControl 的检查
     procedure AddItem(AList: TStringList; const AFileName: string; ALine: Integer);
+    procedure SyncBaseAfterIDENav;
 {$IFDEF BDS}
     function FindActionByNameFromActionManager(ActionManager: TActionManager; AName: string): TBasicAction;
 {$ENDIF}
@@ -142,11 +146,18 @@ type
     FOnEnhConfig: TNotifyEvent;
     FMinLineDiff: Integer;
     FMaxItems: Integer;
+    FNavInProgress: Boolean;
+    FNavStartTick: Cardinal;
+    FExpectFileName: string;
+    FExpectLine: Integer;
 
     procedure EditControlNotify(EditControl: TControl; EditWindow: TCustomForm;
       Operation: TOperation);
     procedure SetExtendForwardBack(const Value: Boolean);
     procedure AppCommand(var Msg: TMsg; var Handled: Boolean);
+    procedure BeginInternalNav(const AExpectFileName: string; AExpectLine: Integer);
+    procedure SetExpectNavPos(const AFileName: string; ALine: Integer);
+    function CheckNavSettled(const AViewFileName: string; AViewLine: Integer): Boolean;
   protected
     procedure SetActive(Value: Boolean);
 
@@ -209,6 +220,7 @@ const
 
   csDefMinLineDiff = 5;
   csDefMaxItems = 20;
+  csNavGuardTimeout = 500;
 
 {$IFNDEF SUPPORT_APPCOMMAND}
   // D5 6 未定义
@@ -310,6 +322,13 @@ var
     FLine := View.CursorPos.Line;
   end;
 
+  procedure RememberSeen;
+  begin
+    FLastSeenFileName := View.Buffer.FileName;
+    FLastSeenLine := View.CursorPos.Line;
+    FLastSeenValid := True;
+  end;
+
 begin
   if not FUpdating and not FPause and Assigned(Owner) and
     TCustomForm(Owner).Active then
@@ -317,9 +336,27 @@ begin
     View := EditControlWrapper.GetEditView(FEditControl);
     if Assigned(View) then
     begin
+      if (FNavMgr <> nil) and FNavMgr.FNavInProgress then
+      begin
+        if FNavMgr.CheckNavSettled(View.Buffer.FileName, View.CursorPos.Line) then
+        begin
+          RecordCurrent;
+          RememberSeen;
+        end;
+        Exit;
+      end;
+
       if FFileName = '' then
       begin
         RecordCurrent;
+        RememberSeen;
+        Exit;
+      end;
+
+      if not (FLastSeenValid and SameText(View.Buffer.FileName, FLastSeenFileName) and
+        (View.CursorPos.Line = FLastSeenLine)) then
+      begin
+        RememberSeen;
         Exit;
       end;
 
@@ -350,12 +387,14 @@ var
 begin
   if (Idx >= 0) and (Idx < SrcList.Count) then
   begin
+    AFileName := SrcList[Idx];
+    ALine := Integer(SrcList.Objects[Idx]);
+    if FNavMgr <> nil then
+      FNavMgr.BeginInternalNav(AFileName, ALine);
     FUpdating := True;
     try
       AddItem(DstList, FFileName, FLine);
 
-      AFileName := SrcList[Idx];
-      ALine := Integer(SrcList.Objects[Idx]);
       for I := SrcList.Count - 1 downto Idx + 1 do
       begin
         AddItem(DstList, SrcList[I], Integer(SrcList.Objects[I]));
@@ -518,12 +557,15 @@ procedure TCnSrcEditorNav.OnIDEBack(Sender: TObject);
 begin
   if ActionEnabled(FOldBackAction) then
   begin
+    if FNavMgr <> nil then
+      FNavMgr.BeginInternalNav('', 0);
     Uninstall;
     try
       FOldBackAction.Execute;
     finally
       Install;
     end;
+    SyncBaseAfterIDENav;
   end;
 end;
 
@@ -531,12 +573,15 @@ procedure TCnSrcEditorNav.OnIDEForward(Sender: TObject);
 begin
   if ActionEnabled(FOldForwardAction) then
   begin
+    if FNavMgr <> nil then
+      FNavMgr.BeginInternalNav('', 0);
     Uninstall;
     try
       FOldForwardAction.Execute;
     finally
       Install;
     end;
+    SyncBaseAfterIDENav;
   end;
 end;
 
@@ -544,18 +589,35 @@ procedure TCnSrcEditorNav.OnIDEListClick(Sender: TObject);
 begin
   if Sender is TMenuItem then
   begin
+    if FNavMgr <> nil then
+      FNavMgr.BeginInternalNav('', 0);
     Uninstall;
     try
       TMenuItem(TMenuItem(Sender).Tag).Click;
     finally
       Install;
     end;
+    SyncBaseAfterIDENav;
   end;
 end;
 
 procedure TCnSrcEditorNav.OnPauseClick(Sender: TObject);
 begin
   FPause := not FPause;
+end;
+
+procedure TCnSrcEditorNav.SyncBaseAfterIDENav;
+var
+  View: IOTAEditView;
+begin
+  View := EditControlWrapper.GetEditView(FEditControl);
+  if Assigned(View) then
+  begin
+    FFileName := View.Buffer.FileName;
+    FLine := View.CursorPos.Line;
+    if FNavMgr <> nil then
+      FNavMgr.SetExpectNavPos(FFileName, FLine);
+  end;
 end;
 
 procedure TCnSrcEditorNav.Install;
@@ -883,6 +945,8 @@ var
 begin
   if (Button = mbLeft) and (ssCtrl in Shift) then
   begin
+    if (FNavMgr <> nil) and FNavMgr.FNavInProgress then
+      Exit;
     if Editor.EditControl.Cursor = crHandPoint then
     begin
 {$IFDEF DEBUG}
@@ -1137,6 +1201,34 @@ begin
       EditorNav.ForwardAction.Execute;
       Handled := True;
     end;
+  end;
+end;
+
+procedure TCnSrcEditorNavMgr.BeginInternalNav(const AExpectFileName: string; AExpectLine: Integer);
+begin
+  FNavInProgress := True;
+  FNavStartTick := GetTickCount;
+  FExpectFileName := AExpectFileName;
+  FExpectLine := AExpectLine;
+end;
+
+procedure TCnSrcEditorNavMgr.SetExpectNavPos(const AFileName: string; ALine: Integer);
+begin
+  FExpectFileName := AFileName;
+  FExpectLine := ALine;
+end;
+
+function TCnSrcEditorNavMgr.CheckNavSettled(const AViewFileName: string; AViewLine: Integer): Boolean;
+begin
+  Result := False;
+  if not FNavInProgress then
+    Exit;
+  if ((FExpectFileName <> '') and SameText(AViewFileName, FExpectFileName) and
+    (AViewLine = FExpectLine)) or
+    (GetTickCount - FNavStartTick > csNavGuardTimeout) then
+  begin
+    FNavInProgress := False;
+    Result := True;
   end;
 end;
 
