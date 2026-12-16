@@ -17,12 +17,12 @@
   License along with this library; if not, write to the Free Software
   Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
-{ $Id: want.xml,v 1.41 2009/05/19 14:30:09 zjy Exp $ }
-
 This is the Want script for building CnWizards.
 See http://www.suigeneris.org/want/ for details.
 
-注意：本文件不能有 BOM，否则 WANT 不认！因而不能用会自动添加 BOM 的记事本编辑！
+说明：本文件之前不能有 BOM，因旧版无源码的 want.exe 不认，因而不能用会自动添加 BOM 的记事本编辑。
+      后来 want.exe 用 AI 复刻重写后，就没这限制了。
+
 另：目标说明中，不带具体更新 Update 包的均指其最新 Update 包。其余同大版本的目标均是无 Update 或某 Update 以下的旧版。
 另：D120A2/D120A 在 12 的 Update 2 及以上编译，因其有 AI 相关 OTA 接口因而在 dproj 及此脚本中定义 OTA_HAS_AISERVICE，未在 cfg 中定义。
 另：64 位的 rc 资源脚本编译成资源仍沿用 32 位的 brcc。
@@ -369,8 +369,8 @@ Usage: want [target-name] [-Dname=value]
   <target name="d120a64" depends="-d120a64,-cw_final" description="Compile CnWizards for RAD Studio 12.3 Athens 64-Bit." />
   <target name="d130f1" depends="-d130f1,-cw_final" description="Compile CnWizards for RAD Studio 13.1 Florence or below." />
   <target name="d130f641" depends="-d130f641,-cw_final" description="Compile CnWizards for RAD Studio 13.1 Florence or below 64-Bit." />
-  <target name="d130f" depends="-d130f,-cw_final" description="Compile CnWizards for RAD Studio 13 Florence." />
-  <target name="d130f64" depends="-d130f64,-cw_final" description="Compile CnWizards for RAD Studio 13 Florence 64-Bit." />
+  <target name="d130f" depends="-d130f,-cw_final" description="Compile CnWizards for RAD Studio 13.2 Florence." />
+  <target name="d130f64" depends="-d130f64,-cw_final" description="Compile CnWizards for RAD Studio 13.2 Florence 64-Bit." />
   <target name="cb5" depends="-cb5,-cw_final" description="Compile CnWizards for C++Builder 5." />
   <target name="cb6" depends="-cb6,-cw_final" description="Compile CnWizards for C++Builder 6." />
 
@@ -1149,7 +1149,7 @@ Usage: want [target-name] [-Dname=value]
   </target>
 
   <target name="-d130f" depends="-cw_prepare" >
-    <property name="Ver.FileDescription"  value="CnWizards For RAD Studio 13 Florence" />
+    <property name="Ver.FileDescription"  value="CnWizards For RAD Studio 13.2 Florence" />
     <property name="Ver.InternalName"     value="CnWizards_D130F" />
     <property name="Ver.OriginalFilename" value="CnWizards_D130F.DLL" />
     <copy tofile="${src}/CnWizards_D130F.res.old" >
@@ -1171,7 +1171,7 @@ Usage: want [target-name] [-Dname=value]
   </target>
 
   <target name="-d130f64" depends="-cw_prepare" >
-    <property name="Ver.FileDescription"  value="CnWizards For RAD Studio 13 Florence 64-Bit" />
+    <property name="Ver.FileDescription"  value="CnWizards For RAD Studio 13.2 Florence 64-Bit" />
     <property name="Ver.InternalName"     value="CnWizards_D130F64" />
     <property name="Ver.OriginalFilename" value="CnWizards_D130F64.DLL" />
     <copy tofile="${src}/CnWizards_D130F64.res.old" >
