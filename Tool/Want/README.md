@@ -102,6 +102,10 @@ want [选项] [目标...]
   换行 + `Warning:/Error:/Fatal: ...`，Fatal:/Error: 行直接判任务失败，
   其余 Warning 行按警告输出，其余输出行经 quiet 过滤后多被丢弃；
   usecfg=false 时将 source.cfg 临时改名为 source.want.cfg 并在结束后恢复；
+- 例外：未指定 optimization/optimize/debug 属性时默认补发 `-$O+`，未指定
+  stackframes/debug 属性时默认补发 `-$W-`（dcc32 内建默认值，命令行优先于
+  cfg 文件）——工程 cfg 中遗留的 `-$O-`/`-$W+` 不再生效，对齐旧版 exe 的实际
+  产物（1385 nightly 曾因缺省导致全线 DLL 强制栈帧增大 400KB，见 issue#255）。
 - dcc/brcc 的 exename 属性（CnPack 扩展）直接指定编译器路径（如 DCC64.EXE），
   否则按 versions 从注册表 SOFTWARE\Borland\Delphi|C++Builder\<n>.0\RootDir 定位
   bin\dcc32.exe / bin\brcc32.exe，versions 为空时按环境变量 delphi_version、

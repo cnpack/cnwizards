@@ -83,15 +83,16 @@ type
     property Level: TLogLevel read FLevel write FLevel;
   end;
 
-  {$M+}
+{$M+}
+
   TScriptElement = class(TPersistent)
   private
     FName: string;
     FParent: TScriptElement;
     FProject: TProject;
-    FChildren: TList;
     FAttributes: TStringList;  // 属性原始记录 'name=value'
   protected
+    FChildren: TList;
     FDescription: string;
     FIfCondition: string;      // if / ifdef 条件
     FIfDefCondition: string;
@@ -157,7 +158,8 @@ type
     // published 使 description 等属性可经 RTTI 由解析器赋值
     property Description: string read FDescription write FDescription;
   end;
-  {$M-}
+
+{$M-}
 
   TTask = class(TScriptElement)
   public

@@ -372,7 +372,7 @@ var
   Dir, Tool: string;
   UseCBuilder: Boolean;
   Vers: TStringList;
-  I, J: Integer;
+  I: Integer;
 begin
   FToolPath := '';
   FDelphiDir := '';
@@ -431,7 +431,6 @@ begin
   if FVersionFound <> '' then
   begin
     // 与区域设置无关地解析 '7.0' -> 7.0
-    J := 0;
     I := Pos('.', FVersionFound);
     if I = 0 then
       I := Length(FVersionFound) + 1;
@@ -1027,6 +1026,20 @@ begin
     else
       Result := Result + ' -$W-';
   end;
+
+  // 旧版 want.exe 从不主动发射 $-开关（一律按 XML 属性门控），usecfg=true 时工程
+  // cfg 的 $-开关行由 dcc32 直接生效。但 1384/1385 二进制对比（issue#255 调查）
+  // 表明旧版产物的实际等效状态是 dcc32 内建默认值：$O+（优化开）与 $W-（不强制
+  // 栈帧），cfg 中遗留的 -$O- 与 -$W+ 在旧版 exe 下从未体现在产物中——新工具令其
+  // 首次生效后，所有 Delphi 目标 DLL 均匀增大约 400KB 且 EBP 栈帧序言数增至 3 倍。
+  // 故此处按默认值显式补发这两个开关（dcc32 命令行优先于 cfg 文件），对齐旧版
+  // exe 的实际编译行为；若 XML 已显式指定相关属性（其发射串已含对应开关）则跳过，
+  // 避免同一开关在命令行重复出现。
+  if not (HasAttribute('optimization') or HasAttribute('optimize') or
+    HasAttribute('debug')) then
+    Result := Result + ' -$O+';
+  if not (HasAttribute('stackframes') or HasAttribute('debug')) then
+    Result := Result + ' -$W-';
 
   if HasAttribute('writeableconst') then
   begin

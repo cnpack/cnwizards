@@ -57,7 +57,7 @@ type
     // 应用 defaultfilters -> quiet=true 并安装默认过滤器（原版 Init）
     procedure InitExecTask;
     procedure SetExecQuiet(AValue: Boolean);
-    procedure Run(ACmdLine: string);
+    procedure Run(ACmdLine: string); reintroduce;
   public
     constructor Create; override;
     destructor Destroy; override;
