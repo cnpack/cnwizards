@@ -1803,6 +1803,14 @@ begin
   // 启动时设置无效，必须在加载包后再设置
   if NotifyCode = ofnPackageInstalled then
     WizOptions.DoFixThreadLocale;
+{$IFDEF DELPHI130_FLORENCE_UP}
+  // D13 下某些工程状态会破坏 IDE 键盘绑定分发层：绑定对象仍注册但按键不再
+  // 分发到 KeyProc（如缺失 LiveBindings 设计时包的工程，issue#255），且 IDE
+  // 自身的绑定重初始化无法恢复。工程打开/切换后延迟重建绑定对象（新建绑定
+  // 对象可恢复分发），实现自动治愈。
+  if NotifyCode = ofnActiveProjectChanged then
+    WizShortCutMgr.DeferredReinstallBinding;
+{$ENDIF}
 end;
 
 // IDE 已启动事件

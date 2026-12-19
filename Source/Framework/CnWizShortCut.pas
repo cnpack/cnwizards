@@ -156,6 +156,7 @@ type
     FSaveMenus: TList;
     FSaveShortCuts: TList;
     FMenuTimer: TTimer;
+    FProjectTimer: TTimer;
     function GetShortCuts(Index: Integer): TCnWizShortCut;
     function GetCount: Integer;
     procedure InstallKeyBinding;
@@ -163,6 +164,7 @@ type
     procedure SaveMainMenuShortCuts;
     procedure RestoreMainMenuShortCuts;
     procedure DoRestoreMainMenuShortCuts(Sender: TObject);
+    procedure DoDeferredReinstallBinding(Sender: TObject);
   public
     constructor Create;
     {* 类构造器，请不要直接创建该类的实例，应使用 WizShortCutMgr 来获得当前
@@ -204,6 +206,10 @@ type
     {* 快捷键对象列表更新状态，见 BeginUpdate 和 EndUpdate}
     procedure UpdateBinding;
     {* 更新已绑定的快捷键对象列表}
+    procedure DeferredReinstallBinding;
+    {* 延迟重建 IDE 键盘绑定对象（Remove + Add 新建绑定），用于工程打开/切换后
+       IDE 按键分发失效的自愈：绑定对象仍注册但按键不再分发到 KeyProc（如缺失
+       LiveBindings 设计时包的工程），新建绑定对象可恢复分发}
 
     property Count: Integer read GetCount;
     {* 快捷键对象总项数}
@@ -676,6 +682,7 @@ begin
   FSaveShortCuts.Free;
   FShortCuts.Free;
   if Assigned(FMenuTimer) then FMenuTimer.Free;
+  if Assigned(FProjectTimer) then FProjectTimer.Free;
   inherited;
 
 {$IFDEF DEBUG}
@@ -854,6 +861,39 @@ begin
 
   FSaveMenus.Clear;
   FSaveShortCuts.Clear;
+end;
+
+// 工程打开/切换后延迟重建 IDE 键盘绑定：D13 下某些工程状态（如缺失 LiveBindings
+// 设计时包）会使 IDE 绑定分发层失效，绑定对象仍注册但按键不再分发到 KeyProc，
+// 且 IDE 自身的重初始化无法恢复；强制 Remove + Add 新建绑定对象可恢复分发。
+// 由 TCnWizardMgr.OnFileNotify 在
+// D13 及以上于 ofnActiveProjectChanged 时调用，此处以定时器防抖合并。
+procedure TCnWizShortCutMgr.DeferredReinstallBinding;
+begin
+  if FProjectTimer = nil then
+  begin
+    FProjectTimer := TTimer.Create(nil);
+    FProjectTimer.Interval := 800;
+    FProjectTimer.OnTimer := DoDeferredReinstallBinding;
+  end;
+  FProjectTimer.Enabled := False;
+  FProjectTimer.Enabled := True;
+end;
+
+// DeferredReinstallBinding 的定时器事件，执行绑定对象重建
+procedure TCnWizShortCutMgr.DoDeferredReinstallBinding(Sender: TObject);
+begin
+  FreeAndNil(FProjectTimer);
+{$IFDEF DEBUG}
+  CnDebugger.LogMsg('TCnWizShortCutMgr.DoDeferredReinstallBinding');
+{$ENDIF}
+{$IFDEF DELPHI_OTA}
+  if IdeClosing then Exit;
+{$ENDIF}
+{$IFDEF LAZARUS}
+  if IdeClosing then Exit;
+{$ENDIF}
+  UpdateBinding;
 end;
 
 procedure TCnWizShortCutMgr.RestoreMainMenuShortCuts;
