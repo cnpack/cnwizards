@@ -1022,6 +1022,7 @@ begin
   Wrapable := Ini.ReadBool(csToolBar, csWrapable, True);
   LoadToolBarActions(FToolBarActions, WizOptions.GetUserFileName(GetEditorToolBarDataFileName, True));
   LoadToolBarActions(FDesignToolBarActions, WizOptions.GetUserFileName(SCnEditorDesignToolBarDataName, True));
+  UpdateToolBars;
 end;
 
 procedure TCnSrcEditorToolBarMgr.SaveSettings(Ini: TCustomIniFile);
