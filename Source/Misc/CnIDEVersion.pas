@@ -479,13 +479,13 @@ end;
 function IsDelphi130AIdeVersionLatest(out LatestUpdate: string): Boolean;
 const
   CoreIdeLatest: TVersionNumber =
-    (Major: 37; Minor: 0; Release: 60952; Build: 8797); // 13.2
+    (Major: 37; Minor: 0; Release: 61753; Build: 0637); // 13.2 patch
 var
   ReadFileVersion: TVersionNumber;
 begin
   ReadFileVersion := GetFileVersionNumber(GetIdeRootDirectory + 'Bin\coreide370.bpl');
   Result := CompareVersionNumber(ReadFileVersion, CoreIdeLatest) >= 0;
-  LatestUpdate := 'Update 2 (13.2)';
+  LatestUpdate := 'Update 2 (13.2) Patch';
 end;
 
 function IsDelphi11GEDot3: Boolean;
