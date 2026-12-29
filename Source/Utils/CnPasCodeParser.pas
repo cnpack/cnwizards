@@ -57,6 +57,9 @@ uses
 const
   CN_TOKEN_MAX_SIZE = 63;
 
+const
+  CN_ANON_METHOD_NAME = '<anonymous>'; // Do not localize.
+
 type
   TCnCompDirectiveType = (ctNone, ctIf, ctIfOpt, ctIfDef, ctIfNDef, ctElse, ctEndIf,
     ctIfEnd, ctRegion, ctEndRegion);
@@ -1302,6 +1305,7 @@ var
   Token: TCnPasToken;
   CurrIndex: Integer;
   Res: TTokenKind;
+  AParent, ATarget: AnsiString;
 
   procedure _BackwardFindDeclarePos;
   var
@@ -1469,7 +1473,7 @@ var
           // 判断 procedure/function 后第一个是否是 ( var begin asm ;之类的，如果是，说明是匿名函数
           if Token.TokenID in [tkVar, tkBegin, tkAsm, tkRoundOpen, tkSemiColon] then
           begin
-            Result := '<anonymous>';
+            Result := CN_ANON_METHOD_NAME;
             Exit;
           end;
         end;
@@ -1478,6 +1482,110 @@ var
           Break;
         Result := Result + AnsiTrim(Token.Token);
       end;
+  end;
+
+  // 从匿名函数的 procedure 关键字向前查找 := 赋值目标：
+  // X := procedure...           返回 X
+  // A.B := procedure...         返回 A.B
+  // var X: TProc := procedure   返回 X（内联变量初始化的情形）
+  // Foo(A, procedure...         返回空串（匿名函数作为回调参数传递，无赋值目标）
+  function _GetAnonymousAssignTarget(AStartToken: TCnPasToken): AnsiString;
+  var
+    I, Depth: Integer;
+    AToken: TCnPasToken;
+    Chain, ColonChain: AnsiString;
+  begin
+    Result := '';
+    if AStartToken = nil then
+      Exit;
+
+    Chain := '';
+    ColonChain := '';
+    Depth := 0;
+    I := AStartToken.ItemIndex - 1;
+    while I >= 0 do
+    begin
+      AToken := Tokens[I];
+      case AToken.TokenID of
+        tkIdentifier, tkPoint:
+          Chain := AnsiTrim(AToken.Token) + Chain;
+        tkAssign:
+          ; // := 本身不计入目标名，继续向前找目标
+        tkNumber, tkComma:
+          if Depth > 0 then
+            Chain := AnsiTrim(AToken.Token) + Chain
+          else
+            Break;
+        tkSquareClose:
+          begin
+            Inc(Depth);
+            Chain := AnsiTrim(AToken.Token) + Chain;
+          end;
+        tkSquareOpen:
+          if Depth > 0 then
+          begin
+            Dec(Depth);
+            Chain := AnsiTrim(AToken.Token) + Chain;
+          end
+          else
+            Break;
+        tkColon:
+          begin
+            // 冒号后是类型名，再往前才是变量名（内联变量初始化的情形）
+            if Chain <> '' then
+            begin
+              ColonChain := Chain;
+              Chain := '';
+            end;
+          end;
+      else
+        Break;
+      end;
+      Dec(I);
+    end;
+
+    if Chain <> '' then
+      Result := Chain
+    else
+      Result := ColonChain;
+  end;
+
+  // 从匿名函数的 procedure 关键字向前查找最近的命名父方法名：跳过匿名函数、
+  // 前向声明与已关闭的函数体，找不到（如 initialization 中的顶层匿名函数）时返回空串
+  function _GetNearestNamedParentName(AStartToken: TCnPasToken): AnsiString;
+  var
+    I, NestedProcs: Integer;
+    AToken: TCnPasToken;
+  begin
+    Result := '';
+    if AStartToken = nil then
+      Exit;
+
+    NestedProcs := 0;
+    I := AStartToken.ItemIndex - 1;
+    while I >= 0 do
+    begin
+      AToken := Tokens[I];
+      if AToken.TokenID = tkImplementation then
+        Break;
+
+      if AToken.IsMethodClose then
+        Inc(NestedProcs)
+      else if AToken.IsMethodStart and
+        (AToken.TokenID in [tkProcedure, tkFunction, tkConstructor, tkDestructor]) then
+      begin
+        if NestedProcs > 0 then
+          Dec(NestedProcs) // 该声明属于已向后跨越的已关闭函数体，跳过
+        else if not (Tokens[I + 1].TokenID in
+          [tkVar, tkBegin, tkAsm, tkRoundOpen, tkSemiColon]) then
+        begin
+          // 命名的父方法声明，取其名字（到参数列表或分号为止）
+          Result := _GetMethodName(AToken, AStartToken);
+          Break;
+        end;
+      end;
+      Dec(I);
+    end;
   end;
 
 begin
@@ -1526,6 +1634,24 @@ begin
     begin
       FCurrentMethod := _GetMethodName(FMethodStartToken, FMethodCloseToken);
       FCurrentChildMethod := _GetMethodName(FChildMethodStartToken, FChildMethodCloseToken);
+
+      // 光标处于匿名函数内时，显示名带上父方法链与赋值目标，如 TForm1.FormCreate.Button1Click
+      if (FChildMethodStartToken <> nil) and (FChildMethodStartToken.ItemIndex + 1 < Count) and
+        (Tokens[FChildMethodStartToken.ItemIndex + 1].TokenID in
+          [tkVar, tkBegin, tkAsm, tkRoundOpen, tkSemiColon]) then
+      begin
+        ATarget := _GetAnonymousAssignTarget(FChildMethodStartToken);
+        AParent := _GetNearestNamedParentName(FChildMethodStartToken);
+        if AParent <> '' then
+        begin
+          if ATarget <> '' then
+            FCurrentChildMethod := AParent + '.' + ATarget
+          else
+            FCurrentChildMethod := AParent + '.' + CN_ANON_METHOD_NAME;
+        end
+        else if ATarget <> '' then // 无命名父方法（如 initialization 中的顶层匿名函数），仅显示赋值目标
+          FCurrentChildMethod := ATarget;
+      end;
     end;
   end;
 

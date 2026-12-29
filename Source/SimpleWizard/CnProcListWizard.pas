@@ -101,6 +101,7 @@ type
     FBeginIndex: Integer;
     FEndIndex: Integer;
     FIsForward: Boolean;
+    FIsAnonymous: Boolean;
   public
     property LineNo: Integer read FLineNo write FLineNo;
     {* 元素开始所在行号，1 开始}
@@ -126,6 +127,8 @@ type
     {* 结束行}
     property IsForward: Boolean read FIsForward write FIsForward;
     {* 是否前向声明}
+    property IsAnonymous: Boolean read FIsAnonymous write FIsAnonymous;
+    {* 是否匿名函数，包括被赋值给了变量的匿名函数，供过滤匿名函数时使用}
     property ElementType: TCnElementType read FElementType write FElementType;
     {* 元素类型}
   end;
@@ -2107,6 +2110,8 @@ var
   UpperIsNameSpace: Boolean;
   BraceStack: TStack;
   ElementType: TCnElementType;
+  MethodNames: TStrings; // 当前已进入方法体的方法名栈，供匿名函数确定父方法链
+  MethodLevels: TList;   // 与 MethodNames 对应的各方法体的 begin 层次
 
   function GetPasParserLineNumber: Integer;
   begin
@@ -2473,6 +2478,50 @@ var
     IsClassButNotKnown: Boolean;
     CurClassForNotKnown: string;
     NotKnownLineNo: Integer;
+
+    // 匿名函数父方法链与赋值目标跟踪
+    BodyLevel: Integer;      // 方法体的 begin/end 嵌套层次
+    PendingMethod: string;   // 最近一个等待实现体 begin 的方法头名字
+    AssignTarget: string;    // := 前最近的标识符链（赋值目标）
+    ColonTarget: string;     // 最近一个冒号前的标识符链（内联变量名）
+    WasInType: Boolean;      // 进入本 Token 前的 InTypeDeclaration 快照
+    IsAnonymous: Boolean;    // 当前 procedure/function 是否匿名函数
+    AnonParent, AnonTarget: string;
+
+    // 从方法声明行提取方法名（含类名前缀）：
+    // class procedure TForm1.Foo(A: Integer); → TForm1.Foo，procedure Inner; → Inner
+    function ExtractHeaderName(const ADecl: string): string;
+    var
+      P, K: Integer;
+    begin
+      Result := Trim(ADecl);
+      if SameText(Copy(Result, 1, 6), 'class ') then
+        Result := Trim(Copy(Result, 7, MaxInt));
+      if SameText(Copy(Result, 1, 10), 'procedure ') then
+        Result := Trim(Copy(Result, 11, MaxInt))
+      else if SameText(Copy(Result, 1, 9), 'function ') then
+        Result := Trim(Copy(Result, 10, MaxInt))
+      else if SameText(Copy(Result, 1, 12), 'constructor ') then
+        Result := Trim(Copy(Result, 13, MaxInt))
+      else if SameText(Copy(Result, 1, 11), 'destructor ') then
+        Result := Trim(Copy(Result, 12, MaxInt))
+      else if SameText(Copy(Result, 1, 9), 'operator ') then
+        Result := Trim(Copy(Result, 10, MaxInt));
+
+      // 取参数列表、返回类型冒号或分号三者之中最早出现者之前的部分
+      // （function Foo: TProc; 这类无参数表带返回类型的头，避免父名带上返回类型）
+      P := Length(Result) + 1;
+      K := Pos('(', Result);
+      if (K > 0) and (K < P) then
+        P := K;
+      K := Pos(':', Result);
+      if (K > 0) and (K < P) then
+        P := K;
+      K := Pos(';', Result);
+      if (K > 0) and (K < P) then
+        P := K;
+      Result := Trim(Copy(Result, 1, P - 1));
+    end;
   begin
     ElementList.BeginUpdate;
     try
@@ -2497,9 +2546,20 @@ var
             PrevTokenID := tkNull;
             NotKnownLineNo := -1;
             IsProgram := False;
+            BodyLevel := 0;
+            PendingMethod := '';
+            AssignTarget := '';
+            ColonTarget := '';
+            WasInType := False;
+            IsAnonymous := False;
+            AnonParent := '';
+            AnonTarget := '';
 
             while PasParser.TokenID <> tkNull do
             begin
+              // 记录进入本 Token 前的类型声明状态，供方法体层次统计排除类型声明内的 end
+              WasInType := InTypeDeclaration;
+
               // 记录下每个 Identifier
               if PasParser.TokenID in [tkProgram, tkLibrary] then
                 IsProgram := True;
@@ -2569,8 +2629,9 @@ var
               if ((not InTypeDeclaration and InImplementation) or InIntfDeclaration) and
                 (PasParser.TokenID in [tkFunction, tkProcedure, tkConstructor, tkDestructor, tkOperator]) then
               begin
-                IdentifierNeeded := not (PrevTokenID in [tkAssign, tkRoundOpen, tkComma]);
+                IsAnonymous := PrevTokenID in [tkAssign, tkRoundOpen, tkComma];
                 // 暂时认为 procedure 前面是 := ( 以及 , 的是匿名函数
+                IdentifierNeeded := not IsAnonymous;
 
                 ProcType := PasParser.TokenID;
                 Line := GetPasParserLineNumber;
@@ -2620,6 +2681,35 @@ var
                 begin
                   ElementInfo := TCnElementInfo.Create;
                   ElementInfo.Name := ProcLine;
+
+                  // 匿名函数的显示名带上父方法链与赋值目标，如 TForm1.FormCreate.Button1Click
+                  if IsAnonymous then
+                  begin
+                    if MethodNames.Count > 0 then
+                      AnonParent := MethodNames[MethodNames.Count - 1]
+                    else
+                      AnonParent := '';
+
+                    if PrevTokenID = tkAssign then
+                    begin
+                      if ColonTarget <> '' then // 内联变量 var X: TProc := procedure
+                        AnonTarget := ColonTarget
+                      else
+                        AnonTarget := AssignTarget;
+                    end
+                    else
+                      AnonTarget := '';
+
+                    if AnonTarget = '' then
+                      AnonTarget := csAnonymous;
+
+                    if AnonParent <> '' then
+                      ElementInfo.Name := AnonParent + '.' + AnonTarget
+                    else
+                      ElementInfo.Name := AnonTarget;
+                    ElementInfo.IsAnonymous := True;
+                  end;
+
                   if InIntfDeclaration then
                   begin
                     if ProcType = tkProcedure then
@@ -2628,7 +2718,7 @@ var
                       ElementInfo.ElementTypeStr := 'interface function'
                     else
                       ElementInfo.ElementTypeStr := 'interface member';
-                      
+
                     ElementInfo.ElementType := etIntfMember;
                     ElementInfo.OwnerClass := IntfName;
                   end
@@ -2642,6 +2732,10 @@ var
                   ElementInfo.FileName := _CnExtractFileName(aFileName);
                   ElementInfo.AllName := aFileName;
                   AddProcedure(ElementList, ObjectList, ElementInfo, InIntfDeclaration);
+
+                  // 记录命名方法头，待其 begin 出现后入栈，供匿名函数确定父方法链
+                  if not IsAnonymous and InImplementation and not InIntfDeclaration then
+                    PendingMethod := ExtractHeaderName(ProcLine);
                 end;
               end
               else if not InImplementation and not InTypeDeclaration and not InIntfDeclaration
@@ -2797,6 +2891,14 @@ var
                 // Parser 遇到 class sealed/abstract 时，IsClass 判断有误，需要如此处理一下
                 IsClassButNotKnown := True;
                 NotKnownLineNo := GetPasParserLineNumber;
+                // 前一 token 是 = 说明必为类型声明打开（同行 sealed/abstract/public 等形态
+                // IsClass 误判），置类型声明态：类体成员不再被误判为实现方法，类体 end 不干扰统计
+                if PrevTokenID = tkEqual then
+                begin
+                  InTypeDeclaration := True;
+                  InIntfDeclaration := False;
+                  FoundNonEmptyType := False;
+                end;
               end
               else if ((PasParser.TokenID = tkInterface) and PasParser.IsInterface) or
                 (PasParser.TokenID = tkDispInterface) then
@@ -2891,6 +2993,59 @@ var
               else if (PasParser.TokenID = tkProgram) or (PasParser.TokenID = tkLibrary) then
               begin
                 InImplementation := True; // DPR 和 Lib 等文件无 Interface 部分
+              end;
+
+              // 跟踪 := 前的赋值目标，供匿名函数确定显示名中的变量名部分。
+              // 注意置于元素判断分支之后，保证匿名函数分支读到的仍是 := 时保存的目标
+              if PasParser.TokenID = tkIdentifier then
+              begin
+                if (PrevTokenID = tkPoint) and (AssignTarget <> '') then
+                  AssignTarget := AssignTarget + '.' + string(PasParser.Token)
+                else
+                  AssignTarget := string(PasParser.Token);
+              end
+              else if not (PasParser.TokenID in [tkPoint, tkAssign, tkSquareOpen,
+                tkSquareClose, tkNumber, tkComma, tkSpace, tkCRLF, tkCRLFCo,
+                tkBorComment, tkAnsiComment, tkSlashesComment]) then
+              begin
+                if (PasParser.TokenID = tkColon) and (AssignTarget <> '') then
+                  ColonTarget := AssignTarget
+                else if PasParser.TokenID <> tkColon then
+                  ColonTarget := '';
+                AssignTarget := '';
+              end;
+
+              // 维护方法体 begin/end 嵌套层次与方法名栈，供匿名函数确定父方法链
+              if InImplementation and not InIntfDeclaration and not InTypeDeclaration then
+              begin
+                case PasParser.TokenID of
+                  tkBegin, tkAsm:
+                    begin
+                      if PendingMethod <> '' then
+                      begin
+                        MethodNames.Add(PendingMethod);
+                        MethodLevels.Add(Pointer(BodyLevel + 1));
+                        PendingMethod := '';
+                      end;
+                      Inc(BodyLevel);
+                    end;
+                  tkTry, tkCase:
+                    Inc(BodyLevel);
+                  tkEnd:
+                    if not WasInType then
+                    begin
+                      Dec(BodyLevel);
+                      while (MethodNames.Count > 0) and
+                        (BodyLevel < Integer(MethodLevels[MethodLevels.Count - 1])) do
+                      begin
+                        MethodNames.Delete(MethodNames.Count - 1);
+                        MethodLevels.Delete(MethodLevels.Count - 1);
+                      end;
+                      PendingMethod := '';
+                    end;
+                  tkForward, tkExternal:
+                    PendingMethod := '';
+                end;
               end;
 
               ClassLast := (PasParser.TokenID = tkClass);
@@ -3256,6 +3411,8 @@ begin
 {$ENDIF}
     FCurElement := '';
 
+  MethodNames := TStringList.Create;
+  MethodLevels := TList.Create;
   try
     MemStream := TMemoryStream.Create;
     try
@@ -3308,6 +3465,8 @@ begin
     end;
     PasParser := nil;
     CppParser := nil;
+    FreeAndNil(MethodLevels);
+    FreeAndNil(MethodNames);
   end;
 end;
 
@@ -4274,8 +4433,9 @@ begin
         ProcName := GetMethodName(Info.Text);
         Offset := Pos(ProcName, Info.Text);
 
-        // 先控制匿名函数显示与否
-        if not btnShowAnonymous.Down and (ProcName = csAnonymous) then
+        // 先控制匿名函数显示与否（匿名函数显示名可能已改为 父方法.目标 形式，需按标志判断）
+        if not btnShowAnonymous.Down and
+          ((ProcName = csAnonymous) or Info.IsAnonymous) then
           Exit;
 
         if (AMatchStr = '') and FIsObjAll then // 再处理完整情况跳出
@@ -5277,6 +5437,7 @@ var
   I, HeightCount, AHeight: Integer;
   HeightSet: Boolean;
   Info: TCnElementInfo;
+  IsAnon: Boolean;
 begin
   FDisplayItems.Clear;
 
@@ -5285,7 +5446,10 @@ begin
   begin
     for I := 0 to FInfoItems.Count - 1 do
     begin
-      if (ShowAnonymous or (FInfoItems[I] <> csAnonymous)) and
+      Info := TCnElementInfo(FInfoItems.Objects[I]);
+      IsAnon := (FInfoItems[I] = csAnonymous) or
+        ((Info <> nil) and Info.IsAnonymous);
+      if (ShowAnonymous or not IsAnon) and
         RegExpContainsText(FRegExpr, FInfoItems[I], FMatchStr, MatchMode = mmStart) then
         FDisplayItems.AddObject(FInfoItems[I], FInfoItems.Objects[I]);
     end;
@@ -5296,7 +5460,9 @@ begin
     begin
       Info := TCnElementInfo(FInfoItems.Objects[I]);
       Info.MatchIndexes.Clear;
-      if (ShowAnonymous or (FInfoItems[I] <> csAnonymous)) and
+      IsAnon := (FInfoItems[I] = csAnonymous) or
+        ((Info <> nil) and Info.IsAnonymous);
+      if (ShowAnonymous or not IsAnon) and
         ((FMatchStr = '') or FuzzyMatchStr(FMatchStr, FInfoItems[I], Info.MatchIndexes)) then
         FDisplayItems.AddObject(FInfoItems[I], Info);
     end;
