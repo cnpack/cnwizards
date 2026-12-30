@@ -10,7 +10,8 @@ unit CnTestAnonFuncDemo;
       的【下拉】标注；左侧类名下拉应显示 TAnonTestClass。
 
  预期说明：
-   - 匿名函数条目显示为 父方法.赋值目标 或 父方法.<anonymous>（回调参数无目标）；
+   - 匿名函数条目显示为 父方法.赋值目标；作为回调参数传入调用时显示
+     父方法.调用链（或调用为赋值右侧时的赋值目标），不再显示 <anonymous>；
    - 匿名中匿名的内层：父链层层上溯，只显示最近的命名父方法与最内层目标；
    - 嵌套命名过程内的匿名：父链为最近一层命名过程（InnerProc.H）；
    - 数组元素赋值：下拉显示带下标 FHandlers[0]，列表显示不带下标 FHandlers；
@@ -24,13 +25,14 @@ unit CnTestAnonFuncDemo;
 interface
 
 uses
-  System.SysUtils, System.Classes;
+  System.SysUtils, System.Classes, System.Threading;
 
 type
-  // 过程类型声明放在接口区，避免在列表中产生既有的 <anonymous> 条目
+  // 过程类型声明：开启显示匿名时会以既有行为的 <anonymous> 条目出现在列表中
   TIntCallback = procedure(AValue: Integer);
   TIntFunc = function: Integer;
   TIntAddFunc = function(A, B: Integer): Integer;
+  TSyncProc = procedure;
 
   TAnonTestClass = class(TComponent)
   public
@@ -46,6 +48,7 @@ type
     procedure TestNestedProcParent;
     procedure TestLocalSealedType;
     procedure TestBaseline;
+    procedure TestCallContext;
     function GetHandler: TProc;
   end;
 
@@ -69,6 +72,38 @@ type
   public
     property Handler: TProc read FHandler write FHandler;
   end;
+
+  TSelector = class
+  public
+    procedure Attach(AComp: TComponent; ACallback: TProc);
+  end;
+
+  TSelectorHost = class(TComponent)
+  public
+    Selector: TSelector;
+  end;
+
+var
+  GSelectorHost: TSelectorHost;
+
+procedure TSelector.Attach(AComp: TComponent; ACallback: TProc);
+begin
+  if Assigned(ACallback) then
+    ACallback();
+end;
+
+procedure SyncExecute(AProc: TSyncProc);
+begin
+  if Assigned(AProc) then
+    AProc();
+end;
+
+procedure MyInputBox(ACallback: TIntCallback; const ACaption, APrompt,
+  ADefault: string);
+begin
+  if Assigned(ACallback) then
+    ACallback('1');
+end;
 
 procedure TSealedFixture.Bar;
 begin
@@ -146,12 +181,12 @@ end;
 
 procedure TAnonTestClass.TestCallbackParameter;
 begin
-  // 匿名函数作为回调参数传入（无赋值目标）
-  // 【列表】TAnonTestClass.TestCallbackParameter.<anonymous>
+  // 匿名函数作为回调参数传入：显示最近调用链名（不再显示 <anonymous>）
+  // 【列表】TAnonTestClass.TestCallbackParameter.RunWithCallback
   RunWithCallback(
     procedure
     begin
-      // 【下拉】TAnonTestClass.TestCallbackParameter.<anonymous>
+      // 【下拉】TAnonTestClass.TestCallbackParameter.RunWithCallback
       DoSimpleWork;
     end);
 end;
@@ -259,6 +294,67 @@ begin
     DoSimpleWork;
 end;
 
+procedure TAnonTestClass.TestCallContext;
+var
+  mytask: ITask;
+  cs: TComponent;
+begin
+  cs := nil;
+
+  // 场景1：多级链式调用的参数（对应 Attach(cs, procedure...) 形态）
+  // 【列表】TAnonTestClass.TestCallContext.GSelectorHost.Selector.Attach
+  GSelectorHost.Selector.Attach(cs,
+    procedure
+    var
+      lb: TComponent;
+    begin
+      // 【下拉】TAnonTestClass.TestCallContext.GSelectorHost.Selector.Attach
+    end);
+
+  // 场景2：类型转换包装的回调参数（对应 TThread.Synchronize(nil, tthreadprocedure(procedure...))）
+  // 【列表】TAnonTestClass.TestCallContext.SyncExecute
+  SyncExecute(TSyncProc(
+    procedure
+    begin
+      // 【下拉】TAnonTestClass.TestCallContext.SyncExecute
+    end));
+
+  // 场景3：泛型类型转换包装（对应 TParallel.For(0, id - 1, TProc<Integer>(procedure...))）
+  // 【列表】TAnonTestClass.TestCallContext.TParallel.For
+  TParallel.For(0, 9,
+    TProc<Integer>(
+    procedure(i: Integer)
+    begin
+      // 【下拉】TAnonTestClass.TestCallContext.TParallel.For
+    end));
+
+  // 场景4：调用是赋值语句右侧（对应 mytask := TTask.Run(tproc(procedure...))），显示赋值目标
+  // 【列表】TAnonTestClass.TestCallContext.mytask
+  mytask := TTask.Run(
+    TProc(
+    procedure
+    begin
+      // 【下拉】TAnonTestClass.TestCallContext.mytask
+    end));
+
+  // 场景5：首参数为匿名函数的调用（对应 MyInputBox(procedure(s: string)..., ...)）
+  // 【列表】TAnonTestClass.TestCallContext.MyInputBox
+  MyInputBox(
+    procedure(S: string)
+    begin
+      // 【下拉】TAnonTestClass.TestCallContext.MyInputBox
+    end, '请输入选择的序号范围', '整数串', '1-10');
+
+  // 场景6：裸调用的类型转换包装参数（对应 TTask.Run(tproc(procedure...))）
+  // 【列表】TAnonTestClass.TestCallContext.TTask.Run
+  TTask.Run(
+    TProc(
+    procedure
+    begin
+      // 【下拉】TAnonTestClass.TestCallContext.TTask.Run
+    end));
+end;
+
 function TAnonTestClass.GetHandler: TProc;
 begin
   // 赋值给函数结果 Result :=
@@ -271,6 +367,9 @@ begin
 end;
 
 initialization
+  GSelectorHost := TSelectorHost.Create(nil);
+  GSelectorHost.Selector := TSelector.Create;
+
   // initialization 区顶层匿名函数：无命名父方法，仅显示赋值目标
   // 【列表】GInitHandler
   GInitHandler := procedure

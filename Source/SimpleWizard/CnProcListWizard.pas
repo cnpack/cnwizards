@@ -636,6 +636,9 @@ begin
       if Pos('DESTRUCTOR', ProcName) <> 0 then // Do not localize.
         Result := 31;   // 析构
 
+      if ProcInfo.IsAnonymous then
+        Result := 110;  // 匿名函数
+
       case ProcInfo.ElementType of
         etClass:     Result := 90;
         etRecord:    Result := 36;
@@ -2487,6 +2490,9 @@ var
     WasInType: Boolean;      // 进入本 Token 前的 InTypeDeclaration 快照
     IsAnonymous: Boolean;    // 当前 procedure/function 是否匿名函数
     AnonParent, AnonTarget: string;
+    StmtTarget: string;         // 语句级赋值目标（:= 左侧的链），回调位置匿名函数取名用
+    LastCallChain: string;      // 最近的非类型转换调用链，如 A.B.C( 的链
+    AssignHeadPrev: TTokenKind; // 赋值目标链头之前的 token，用于区分调用与类型转换
 
     // 从方法声明行提取方法名（含类名前缀）：
     // class procedure TForm1.Foo(A: Integer); → TForm1.Foo，procedure Inner; → Inner
@@ -2554,6 +2560,9 @@ var
             IsAnonymous := False;
             AnonParent := '';
             AnonTarget := '';
+            StmtTarget := '';
+            LastCallChain := '';
+            AssignHeadPrev := tkNull;
 
             while PasParser.TokenID <> tkNull do
             begin
@@ -2698,7 +2707,16 @@ var
                         AnonTarget := AssignTarget;
                     end
                     else
-                      AnonTarget := '';
+                    begin
+                      // 回调/参数位置：优先取语句级赋值目标（X := Foo(x, procedure...) 的 X），
+                      // 其次取最近的非类型转换调用链（Foo(x, procedure...) 或 A.B.C(x, ...)）
+                      if StmtTarget <> '' then
+                        AnonTarget := StmtTarget
+                      else if LastCallChain <> '' then
+                        AnonTarget := LastCallChain
+                      else
+                        AnonTarget := '';
+                    end;
 
                     if AnonTarget = '' then
                       AnonTarget := csAnonymous;
@@ -2995,19 +3013,41 @@ var
                 InImplementation := True; // DPR 和 Lib 等文件无 Interface 部分
               end;
 
-              // 跟踪 := 前的赋值目标，供匿名函数确定显示名中的变量名部分。
+              // 跟踪 := 前的赋值目标与调用链，供匿名函数确定显示名。
               // 注意置于元素判断分支之后，保证匿名函数分支读到的仍是 := 时保存的目标
-              if PasParser.TokenID = tkIdentifier then
+              if (PasParser.TokenID = tkIdentifier) or
+                ((PrevTokenID = tkPoint) and (AssignTarget <> '') and
+                 (PasParser.TokenID in [tkFor, tkClass, tkType])) then
               begin
+                // 点后的关键字成员名（如 TParallel.For）也算链的一部分
                 if (PrevTokenID = tkPoint) and (AssignTarget <> '') then
                   AssignTarget := AssignTarget + '.' + string(PasParser.Token)
                 else
+                begin
                   AssignTarget := string(PasParser.Token);
+                  AssignHeadPrev := PrevTokenID;
+                end;
               end
+              else if PasParser.TokenID = tkAssign then
+                StmtTarget := AssignTarget
               else if not (PasParser.TokenID in [tkPoint, tkAssign, tkSquareOpen,
                 tkSquareClose, tkNumber, tkComma, tkSpace, tkCRLF, tkCRLFCo,
                 tkBorComment, tkAnsiComment, tkSlashesComment]) then
               begin
+                if PasParser.TokenID = tkRoundOpen then
+                begin
+                  // 标识符链后跟 (：链头前是逗号/左括号时为类型转换，否则记为调用链
+                  if (AssignTarget <> '') and
+                    not (AssignHeadPrev in [tkComma, tkRoundOpen]) then
+                    LastCallChain := AssignTarget;
+                end
+                else if PasParser.TokenID in [tkSemicolon, tkBegin, tkEnd] then
+                begin
+                  // 语句边界：清空语句级赋值目标与调用链
+                  StmtTarget := '';
+                  LastCallChain := '';
+                end;
+
                 if (PasParser.TokenID = tkColon) and (AssignTarget <> '') then
                   ColonTarget := AssignTarget
                 else if PasParser.TokenID <> tkColon then
@@ -4890,6 +4930,9 @@ var
     else
       Result := 20;
     end;
+
+    if Info.IsAnonymous then
+      Result := 110;                    // 匿名函数
   end;
 
 begin

@@ -1550,6 +1550,108 @@ var
       Result := ColonChain;
   end;
 
+  // 从匿名函数的 procedure 关键字向前解析调用上下文（匿名函数作为回调参数传入调用的情形）：
+  // Foo(x, procedure...            → Foo
+  // A.B.C(x, procedure...          → A.B.C
+  // X := Foo(TCast(procedure...    → X（调用是赋值语句右侧时取赋值目标）
+  // Foo(TCast<T>(procedure...      → Foo（类型转换与泛型转换括号被跳过）
+  // 无调用上下文时返回空串
+  function _GetAnonymousCallContextName(AStartToken: TCnPasToken): AnsiString;
+  var
+    I, J, Depth: Integer;
+    Chain: AnsiString;
+    HeadPrev: TTokenKind;
+
+    // 从 AIndex 起向前收集标识符/点链（点后的成员关键字如 .For/.Class 也计入），
+    // 返回链并将 AIndex 停在链头之前的 token 上
+    function _CollectChain(var AIndex: Integer): AnsiString;
+    begin
+      Result := '';
+      while AIndex >= 0 do
+      begin
+        if (Tokens[AIndex].TokenID = tkIdentifier) or
+          (Tokens[AIndex].TokenID = tkPoint) then
+          Result := AnsiTrim(Tokens[AIndex].Token) + Result
+        else if (Tokens[AIndex].TokenID in [tkFor, tkClass, tkType]) and
+          (Tokens[AIndex + 1].TokenID = tkPoint) then
+          Result := AnsiTrim(Tokens[AIndex].Token) + Result
+        else
+          Break;
+        Dec(AIndex);
+      end;
+    end;
+
+  begin
+    Result := '';
+    if AStartToken = nil then
+      Exit;
+
+    Depth := 0;
+    I := AStartToken.ItemIndex - 1;
+    while I >= 0 do
+    begin
+      if Tokens[I].TokenID = tkRoundClose then
+        Inc(Depth)
+      else if Tokens[I].TokenID = tkRoundOpen then
+      begin
+        if Depth > 0 then
+          Dec(Depth)
+        else
+        begin
+          // 深度为 0 的左括号：包含匿名函数的候选括号
+          J := I - 1;
+          Chain := _CollectChain(J);
+          if Chain <> '' then
+          begin
+            if J >= 0 then
+              HeadPrev := Tokens[J].TokenID
+            else
+              HeadPrev := tkNull;
+
+            if HeadPrev = tkAssign then
+            begin
+              // 调用是赋值语句右侧，显示名取赋值目标（:= 前的标识符链）
+              Dec(J);
+              Result := '';
+              while J >= 0 do
+              begin
+                if (Tokens[J].TokenID = tkIdentifier) or
+                  (Tokens[J].TokenID = tkPoint) then
+                  Result := AnsiTrim(Tokens[J].Token) + Result
+                else if (Tokens[J].TokenID in [tkFor, tkClass, tkType]) and
+                  (Tokens[J + 1].TokenID = tkPoint) then
+                  Result := AnsiTrim(Tokens[J].Token) + Result
+                else if not (Tokens[J].TokenID in [tkSquareOpen, tkSquareClose,
+                  tkNumber, tkComma]) then
+                  Break;
+                Dec(J);
+              end;
+              if Result = '' then
+                Result := Chain;
+              Exit;
+            end
+            else if not (HeadPrev in [tkComma, tkRoundOpen]) then
+            begin
+              // 语句位置或表达式位置的方法调用，显示名取调用链
+              Result := Chain;
+              Exit;
+            end;
+            // 链头前是逗号或左括号：类型转换括号，跳过链继续向外层找
+            I := J + 1;
+          end;
+        end;
+      end
+      else if (Depth = 0) and
+        (Tokens[I].TokenID in [tkSemicolon, tkBegin, tkEnd, tkAssign, tkVar,
+          tkConst, tkType, tkLabel, tkCase, tkRepeat, tkUntil, tkForward,
+          tkExternal, tkImplementation, tkInitialization, tkFinalization,
+          tkOf]) then
+        Exit;
+
+      Dec(I);
+    end;
+  end;
+
   // 从匿名函数的 procedure 关键字向前查找最近的命名父方法名：跳过匿名函数、
   // 前向声明与已关闭的函数体，找不到（如 initialization 中的顶层匿名函数）时返回空串
   function _GetNearestNamedParentName(AStartToken: TCnPasToken): AnsiString;
@@ -1641,6 +1743,8 @@ begin
           [tkVar, tkBegin, tkAsm, tkRoundOpen, tkSemiColon]) then
       begin
         ATarget := _GetAnonymousAssignTarget(FChildMethodStartToken);
+        if ATarget = '' then
+          ATarget := _GetAnonymousCallContextName(FChildMethodStartToken);
         AParent := _GetNearestNamedParentName(FChildMethodStartToken);
         if AParent <> '' then
         begin
