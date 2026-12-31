@@ -249,7 +249,8 @@ Usage: want [target-name] [-Dname=value]
     all        - All above Tasks except gitpull.
     allgit     - All above Tasks.
     incbuild   - Increase Build and Commit (Master only).
-    publish    - Publish a New Version (Master only. Need Manually Upload).
+    sendto     - Send Output Files to CnPack Publish (Non-Release Master Only).
+    publish    - Publish a New Version (Master Only. Release Need Manually Upload).
 
   where name=value may:
     nightly=true - Make nightly version (default).
@@ -1937,7 +1938,38 @@ Usage: want [target-name] [-Dname=value]
     </exec>
   </target>
 
+  <!-- 模拟在资源管理器中选中待发布文件并“发送到 CnPack 发布”(仅非正式版) -->
+  <target name="sendto" depends="-prepare" if="ismaster" unless="release" description="Send Output Files to CnPack Publish (Non-Release Master Only)." >
+    <exec basedir="${install.output}" errorlevel="0" executable="%{ComSpec}" >
+      <arg value="/d" />
+      <arg value="/c" />
+      <arg value='if not exist "${Installer.Name}" (echo ERROR: Missing ${Installer.Name}, cannot auto send to CnPack Publish. &amp; echo Please select the 3 files manually and Send To CnPack Publish. &amp; exit /b 1)' />
+      <arg value='&amp; if not exist "CnWizards_${Ver.Str.Major}.${Ver.Str.Minor}_zh-cn.txt" (echo ERROR: Missing CnWizards_${Ver.Str.Major}.${Ver.Str.Minor}_zh-cn.txt, cannot auto send to CnPack Publish. &amp; echo Please select the 3 files manually and Send To CnPack Publish. &amp; exit /b 1)' />
+      <arg value='&amp; if not exist "CnWizards_${Ver.Str.Major}.${Ver.Str.Minor}_en.txt" (echo ERROR: Missing CnWizards_${Ver.Str.Major}.${Ver.Str.Minor}_en.txt, cannot auto send to CnPack Publish. &amp; echo Please select the 3 files manually and Send To CnPack Publish. &amp; exit /b 1)' />
+      <arg value='&amp; if not exist "%LOCALAPPDATA%\CnPackPublish\cnpub.ps1" (echo ERROR: Upload script %LOCALAPPDATA%\CnPackPublish\cnpub.ps1 not found. &amp; echo Please select the 3 files manually and Send To CnPack Publish. &amp; exit /b 1)' />
+    </exec>
+    <!-- 等同于“发送到 CnPack 发布”快捷方式的目标命令行（去掉 -Pause，避免自动构建等待按键）。
+         PowerShell 通过 -File 直接运行脚本，Write-Host 输出在标准输出被重定向到管道时
+         会直接写入 stdout，Want 可实时捕获；同时 -File 会原样返回脚本 exit 的退出码。
+         BuildLauncher/Want 给子进程的 stdin 是未关闭的管道，Windows PowerShell 5.1 启动时
+         会因读取重定向的 stdin 而挂起，必须加 -InputFormat none（并加 -NonInteractive 禁止交互）。 -->
+    <exec basedir="%{LOCALAPPDATA}\CnPackPublish" errorlevel="0"
+          executable="%{SystemRoot}\System32\WindowsPowerShell\v1.0\powershell.exe" >
+      <arg value="-NoProfile" />
+      <arg value="-NonInteractive" />
+      <arg value="-InputFormat" />
+      <arg value="none" />
+      <arg value="-ExecutionPolicy" />
+      <arg value="Bypass" />
+      <arg value="-File" />
+      <arg value="&quot;%{LOCALAPPDATA}\CnPackPublish\cnpub.ps1&quot;" />
+      <arg value="&quot;@{Install/Output}/${Installer.Name}&quot;" />
+      <arg value="&quot;@{Install/Output}/CnWizards_${Ver.Str.Major}.${Ver.Str.Minor}_zh-cn.txt&quot;" />
+      <arg value="&quot;@{Install/Output}/CnWizards_${Ver.Str.Major}.${Ver.Str.Minor}_en.txt&quot;" />
+    </exec>
+  </target>
+
   <!-- 完整构建并发布 -->
-  <target name="publish" depends="allgit,incbuild" description="Publish a New Version (Master Only)." >
+  <target name="publish" depends="allgit,incbuild,sendto" description="Publish a New Version (Master Only)." >
   </target>
 </project>

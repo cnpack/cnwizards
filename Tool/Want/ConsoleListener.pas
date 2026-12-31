@@ -148,6 +148,8 @@ begin
   {$ELSE}
   Writeln(Msg);
   {$ENDIF}
+  // 输出被重定向到管道时（如 BuildLauncher），及时刷新以便实时显示
+  Flush(Output);
 end;
 
 procedure TConsoleListener.LogPrefix(Prefix: string; Level: TLogLevel);
