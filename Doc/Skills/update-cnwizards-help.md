@@ -170,5 +170,5 @@ with open('CnWizards.hhp', 'wb') as f:
 - 简体中文显示名示例："跳至前一书签工具"
 - 繁体中文显示名示例："跳至前一書籤工具"
 - 英文显示名示例："Jump to Previous Bookmark Tool"
-- 版权行：简体"(C)版权所有 2001-2026 CnPack 开发组"，繁体"(C)版權所有 2001-2026 CnPack 開發組"，英文"Copyrights 2001-2026 CnPack Team"
+- 版权行：简体"(C)版权所有 2001-2027 CnPack 开发组"，繁体"(C)版權所有 2001-2027 CnPack 開發組"，英文"Copyrights 2001-2027 CnPack Team"
 - 相关主题标题：简体"相关主题"，繁体"相關主題"，英文"Links"

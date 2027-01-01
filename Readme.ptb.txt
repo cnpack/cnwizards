@@ -1,7 +1,7 @@
 ﻿**********************************************************************
                      CnPack Para Delphi/C++Builder
                 Um Projeto Livre e de Código Aberto da China
-                 (C)Copyright 2001-2026 CnPack Team
+                 (C)Copyright 2001-2027 CnPack Team
 **********************************************************************
 
                          CnPack IDE Wizards

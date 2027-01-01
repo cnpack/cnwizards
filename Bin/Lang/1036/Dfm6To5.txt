@@ -44,4 +44,4 @@ SCnSucc=Conversion réussie.
 SCnOpenFail=Échec ouverture.
 SCnSaveFail=Enregistrer l'échec.
 SCnInvalidFormat=Format de fichier non valide.
-SCnAbout=Outil de conversion DFM/Fichier source<BR><BR>Cet outil peut être utilisé pour convertir les formulaires générés par Delphi 6/7<BR>ou C++Builder 6 ou supérieur au format Delphi 5 ou C++ Builder 5.<BR>Incluant les conversions de format texte et binaire.<BR><BR>Les conversions de format source UTF-8/UTF-16/ANSI et de saut de ligne CRLF/LF sont également prises en charge.<BR><BR>Auteur: Zhou JingYu (zjy@cnpack.org) <BR> Multilang: Liu Xiao (liuxiao@cnpack.org)<BR>Droits d'auteur (C) 2001-2026 Équipe CnPack
+SCnAbout=Outil de conversion DFM/Fichier source<BR><BR>Cet outil peut être utilisé pour convertir les formulaires générés par Delphi 6/7<BR>ou C++Builder 6 ou supérieur au format Delphi 5 ou C++ Builder 5.<BR>Incluant les conversions de format texte et binaire.<BR><BR>Les conversions de format source UTF-8/UTF-16/ANSI et de saut de ligne CRLF/LF sont également prises en charge.<BR><BR>Auteur: Zhou JingYu (zjy@cnpack.org) <BR> Multilang: Liu Xiao (liuxiao@cnpack.org)<BR>Droits d'auteur (C) 2001-2027 Équipe CnPack

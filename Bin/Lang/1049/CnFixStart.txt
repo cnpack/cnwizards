@@ -21,4 +21,4 @@ SCnNoKeyMappingProblemFound=Проблем с назначением клави�
 SCnKeyMappingProblemFound=Обнаружена возможная проблема с назначением клавиш.
 SCnKeyMappingProblemFixed=Проблема с назначением клавиш исправлена. Попробуйте запустить Delphi.
 SCnKeyMappingNoProblemNeedFix=Нет проблем с назначением клавиш, требующих исправления.
-SCnFixToolAbout=Инструмент исправления запуска CnPack IDE Wizards 1.0<BR><BR>Этот инструмент используется для попытки исправить проблемы с запуском Delphi при установленном CnPack.<BR><BR>Автор: Liu Xiao (liuxiao@cnpack.org)<BR>Copyright (C) 2001-2026 CnPack Team
+SCnFixToolAbout=Инструмент исправления запуска CnPack IDE Wizards 1.0<BR><BR>Этот инструмент используется для попытки исправить проблемы с запуском Delphi при установленном CnPack.<BR><BR>Автор: Liu Xiao (liuxiao@cnpack.org)<BR>Copyright (C) 2001-2027 CnPack Team

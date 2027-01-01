@@ -44,4 +44,4 @@ SCnSucc=Konvertierung erfolgreich.
 SCnOpenFail=Öffnen fehlgeschlagen.
 SCnSaveFail=Speichern fehlgeschlagen.
 SCnInvalidFormat=ungültiges Dateiformat.
-SCnAbout=DFM/Quelldatei-Konvertierungstool<BR><BR>Dieses Tool kann verwendet werden, um von Delphi 6/7<BR>oder C++Builder 6 oder höher generierte Formulare in das Delphi 5- oder C++ Builder 5-Format zu konvertieren.<BR>Einschließlich Text- und Binärformatkonvertierungen.<BR><BR>UTF-8/UTF-16/ANSI-Quellformat- und CRLF/LF-Zeilenumbruchkonvertierungen werden ebenfalls unterstützt.<BR><BR>Author: Zhou JingYu (zjy@cnpack.org)<BR>Multilang: Liu Xiao (liuxiao@cnpack.org)<BR>CopyRight (C)2001-2026 CnPack Team
+SCnAbout=DFM/Quelldatei-Konvertierungstool<BR><BR>Dieses Tool kann verwendet werden, um von Delphi 6/7<BR>oder C++Builder 6 oder höher generierte Formulare in das Delphi 5- oder C++ Builder 5-Format zu konvertieren.<BR>Einschließlich Text- und Binärformatkonvertierungen.<BR><BR>UTF-8/UTF-16/ANSI-Quellformat- und CRLF/LF-Zeilenumbruchkonvertierungen werden ebenfalls unterstützt.<BR><BR>Author: Zhou JingYu (zjy@cnpack.org)<BR>Multilang: Liu Xiao (liuxiao@cnpack.org)<BR>CopyRight (C)2001-2027 CnPack Team
